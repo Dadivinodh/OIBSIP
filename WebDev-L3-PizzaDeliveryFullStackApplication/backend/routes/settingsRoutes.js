@@ -1,0 +1,32 @@
+const express = require("express");
+const WebsiteSettings = require("../models/WebsiteSettings");
+const router = express.Router();
+
+router.get("/", async (req, res) => {
+  try {
+    let settings = await WebsiteSettings.findOne({ key: "main" }).lean();
+    if (!settings) settings = { siteName: "PizzaHub", tagline: "Fresh pizza, delivered with love.", primaryColor: "#e85d04", maintenanceMode: false };
+    // Never expose internal database metadata.
+    res.json({
+      siteName: settings.siteName,
+      tagline: settings.tagline,
+      logoUrl: settings.logoUrl,
+      faviconUrl: settings.faviconUrl,
+      primaryColor: settings.primaryColor,
+      secondaryColor: settings.secondaryColor,
+      heroTitle: settings.heroTitle,
+      heroSubtitle: settings.heroSubtitle,
+      heroImage: settings.heroImage,
+      contactEmail: settings.contactEmail,
+      contactPhone: settings.contactPhone,
+      address: settings.address,
+      aboutText: settings.aboutText,
+      socialLinks: settings.socialLinks,
+      maintenanceMode: settings.maintenanceMode
+    });
+  } catch (error) {
+    res.status(500).json({ message: "Unable to load website settings" });
+  }
+});
+
+module.exports = router;
