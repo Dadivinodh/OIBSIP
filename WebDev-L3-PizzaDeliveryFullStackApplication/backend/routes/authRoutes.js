@@ -60,7 +60,12 @@ router.post("/register", async (req, res) => {
         html: `<p>Welcome ${user.name}!</p>
                <p><a href="${verificationLink}">Verify your email</a></p>`
       });
+
+      console.log("Verification email sent successfully to:", user.email);
+
     } catch (emailError) {
+      console.error("EMAIL SENDING ERROR:", emailError);
+
       await User.findByIdAndDelete(user._id);
 
       return res.status(500).json({
@@ -71,7 +76,10 @@ router.post("/register", async (req, res) => {
     res.status(201).json({
       message: "Registration successful. Check your email to verify your account."
     });
+
   } catch (error) {
+    console.error("REGISTRATION ERROR:", error);
+
     res.status(500).json({
       message: "Registration failed"
     });
@@ -84,7 +92,9 @@ router.get("/verify-email", async (req, res) => {
     const { token } = req.query;
 
     if (!token) {
-      return res.status(400).json({ message: "Verification token missing" });
+      return res.status(400).json({
+        message: "Verification token missing"
+      });
     }
 
     const user = await User.findOne({
@@ -102,9 +112,16 @@ router.get("/verify-email", async (req, res) => {
 
     await user.save();
 
-    res.json({ message: "Email verified successfully. You can now log in." });
+    res.json({
+      message: "Email verified successfully. You can now log in."
+    });
+
   } catch (error) {
-    res.status(500).json({ message: "Email verification failed" });
+    console.error("EMAIL VERIFICATION ERROR:", error);
+
+    res.status(500).json({
+      message: "Email verification failed"
+    });
   }
 });
 
@@ -112,6 +129,12 @@ router.get("/verify-email", async (req, res) => {
 router.post("/login", async (req, res) => {
   try {
     const { email, password } = req.body;
+
+    if (!email || !password) {
+      return res.status(400).json({
+        message: "Please enter email and password"
+      });
+    }
 
     const user = await User.findOne({
       email: email.toLowerCase().trim()
@@ -123,7 +146,10 @@ router.post("/login", async (req, res) => {
       });
     }
 
-    const passwordMatch = await bcrypt.compare(password, user.password);
+    const passwordMatch = await bcrypt.compare(
+      password,
+      user.password
+    );
 
     if (!passwordMatch) {
       return res.status(401).json({
@@ -147,8 +173,13 @@ router.post("/login", async (req, res) => {
         role: user.role
       }
     });
+
   } catch (error) {
-    res.status(500).json({ message: "Login failed" });
+    console.error("LOGIN ERROR:", error);
+
+    res.status(500).json({
+      message: "Login failed"
+    });
   }
 });
 
@@ -156,6 +187,12 @@ router.post("/login", async (req, res) => {
 router.post("/forgot-password", async (req, res) => {
   try {
     const { email } = req.body;
+
+    if (!email) {
+      return res.status(400).json({
+        message: "Please enter your email"
+      });
+    }
 
     const user = await User.findOne({
       email: email.toLowerCase().trim(),
@@ -190,11 +227,18 @@ router.post("/forgot-password", async (req, res) => {
              <p>This link expires in 15 minutes.</p>`
     });
 
+    console.log("Password reset email sent successfully to:", user.email);
+
     res.json({
       message: "If the account exists, a reset link will be sent."
     });
+
   } catch (error) {
-    res.status(500).json({ message: "Password reset request failed" });
+    console.error("FORGOT PASSWORD ERROR:", error);
+
+    res.status(500).json({
+      message: "Password reset request failed"
+    });
   }
 });
 
@@ -229,9 +273,16 @@ router.post("/reset-password/:token", async (req, res) => {
 
     await user.save();
 
-    res.json({ message: "Password reset successful. Please log in." });
+    res.json({
+      message: "Password reset successful. Please log in."
+    });
+
   } catch (error) {
-    res.status(500).json({ message: "Password reset failed" });
+    console.error("RESET PASSWORD ERROR:", error);
+
+    res.status(500).json({
+      message: "Password reset failed"
+    });
   }
 });
 
