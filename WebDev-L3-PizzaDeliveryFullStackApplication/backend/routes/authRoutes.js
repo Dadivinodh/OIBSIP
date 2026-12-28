@@ -3,23 +3,34 @@ const express = require("express");
 const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
+
 const User = require("../models/User");
 const sendEmail = require("../utils/sendEmail");
 
 const router = express.Router();
 
+// Generate JWT token
 const createToken = (id) => {
   return jwt.sign({ id }, process.env.JWT_SECRET, {
     expiresIn: "7d"
   });
 };
 
-// Register customer
+// =====================================
+// CUSTOMER REGISTRATION
+// =====================================
+
 router.post("/register", async (req, res) => {
   try {
     const { name, email, password } = req.body;
 
-    if (!name || !email || !password || password.length < 8) {
+    if (
+      !name ||
+      !email ||
+      !password ||
+      typeof password !== "string" ||
+      password.length < 8
+    ) {
       return res.status(400).json({
         message: "Enter your name, valid email and password (minimum 8 characters)"
       });
@@ -61,7 +72,10 @@ router.post("/register", async (req, res) => {
                <p><a href="${verificationLink}">Verify your email</a></p>`
       });
 
-      console.log("Verification email sent successfully to:", user.email);
+      console.log(
+        "Verification email sent successfully to:",
+        user.email
+      );
 
     } catch (emailError) {
       console.error("EMAIL SENDING ERROR:", emailError);
@@ -86,7 +100,10 @@ router.post("/register", async (req, res) => {
   }
 });
 
-// Verify email
+// =====================================
+// VERIFY CUSTOMER EMAIL
+// =====================================
+
 router.get("/verify-email", async (req, res) => {
   try {
     const { token } = req.query;
@@ -125,7 +142,10 @@ router.get("/verify-email", async (req, res) => {
   }
 });
 
-// Customer login
+// =====================================
+// CUSTOMER LOGIN
+// =====================================
+
 router.post("/login", async (req, res) => {
   try {
     const { email, password } = req.body;
@@ -183,7 +203,72 @@ router.post("/login", async (req, res) => {
   }
 });
 
-// Forgot password
+// =====================================
+// ADMIN LOGIN
+// =====================================
+
+router.post("/admin-login", async (req, res) => {
+  try {
+    const { email, password } = req.body;
+
+    if (!email || !password) {
+      return res.status(400).json({
+        message: "Please enter email and password"
+      });
+    }
+
+    const admin = await User.findOne({
+      email: email.toLowerCase().trim(),
+      role: "admin"
+    }).select("+password");
+
+    if (!admin) {
+      return res.status(401).json({
+        message: "Invalid admin email or password"
+      });
+    }
+
+    const passwordMatch = await bcrypt.compare(
+      password,
+      admin.password
+    );
+
+    if (!passwordMatch) {
+      return res.status(401).json({
+        message: "Invalid admin email or password"
+      });
+    }
+
+    if (!admin.isVerified) {
+      return res.status(403).json({
+        message: "Admin account is not verified"
+      });
+    }
+
+    res.json({
+      message: "Admin login successful",
+      token: createToken(admin._id),
+      user: {
+        id: admin._id,
+        name: admin.name,
+        email: admin.email,
+        role: admin.role
+      }
+    });
+
+  } catch (error) {
+    console.error("ADMIN LOGIN ERROR:", error);
+
+    res.status(500).json({
+      message: "Admin login failed"
+    });
+  }
+});
+
+// =====================================
+// CUSTOMER FORGOT PASSWORD
+// =====================================
+
 router.post("/forgot-password", async (req, res) => {
   try {
     const { email } = req.body;
@@ -227,7 +312,10 @@ router.post("/forgot-password", async (req, res) => {
              <p>This link expires in 15 minutes.</p>`
     });
 
-    console.log("Password reset email sent successfully to:", user.email);
+    console.log(
+      "Password reset email sent successfully to:",
+      user.email
+    );
 
     res.json({
       message: "If the account exists, a reset link will be sent."
@@ -242,7 +330,10 @@ router.post("/forgot-password", async (req, res) => {
   }
 });
 
-// Reset password
+// =====================================
+// CUSTOMER RESET PASSWORD
+// =====================================
+
 router.post("/reset-password/:token", async (req, res) => {
   try {
     const hashedToken = crypto
@@ -252,8 +343,11 @@ router.post("/reset-password/:token", async (req, res) => {
 
     const user = await User.findOne({
       resetPasswordToken: hashedToken,
-      resetPasswordExpires: { $gt: Date.now() }
-    }).select("+resetPasswordToken +resetPasswordExpires +password");
+      resetPasswordExpires: { $gt: Date.now() },
+      role: "user"
+    }).select(
+      "+resetPasswordToken +resetPasswordExpires +password"
+    );
 
     if (!user) {
       return res.status(400).json({
@@ -261,7 +355,11 @@ router.post("/reset-password/:token", async (req, res) => {
       });
     }
 
-    if (!req.body.password || req.body.password.length < 8) {
+    if (
+      !req.body.password ||
+      typeof req.body.password !== "string" ||
+      req.body.password.length < 8
+    ) {
       return res.status(400).json({
         message: "Password must be at least 8 characters"
       });
