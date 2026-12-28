@@ -1,6 +1,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import API from "./api";
+import Admin from "./Admin";
 
 const bases = [
   { name: "Classic Hand Tossed", price: 100 },
@@ -574,6 +575,10 @@ export default function App() {
       setCheckoutLoading(false);
     }
   };
+
+  if (window.location.pathname.startsWith("/admin")) {
+    return <Admin />;
+  }
 
   return (
     <div className="app">
