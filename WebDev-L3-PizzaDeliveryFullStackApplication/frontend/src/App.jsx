@@ -1,216 +1,1048 @@
 
-const express = require("express");
-const router = express.Router();
-const Razorpay = require("razorpay");
-const crypto = require("crypto");
+import React, { useEffect, useMemo, useState } from "react";
+import API from "./api";
 
-const { protect } = require("../middleware/auth");
-const Order = require("../models/Order");
+const bases = [
+  { name: "Classic Hand Tossed", price: 100 },
+  { name: "Thin Crust", price: 120 },
+  { name: "Cheese Burst", price: 150 },
+  { name: "Whole Wheat", price: 130 },
+  { name: "Pan Pizza", price: 140 }
+];
 
-const razorpay =
-  process.env.RAZORPAY_KEY_ID &&
-  process.env.RAZORPAY_KEY_SECRET
-    ? new Razorpay({
-        key_id: process.env.RAZORPAY_KEY_ID,
-        key_secret: process.env.RAZORPAY_KEY_SECRET
-      })
-    : null;
+const sauces = [
+  { name: "Classic Tomato", price: 20 },
+  { name: "Spicy Red", price: 25 },
+  { name: "BBQ Sauce", price: 30 },
+  { name: "Pesto Sauce", price: 40 },
+  { name: "Creamy Garlic", price: 35 }
+];
 
-// CREATE RAZORPAY PAYMENT ORDER
-router.post("/create-order", protect, async (req, res) => {
-  try {
-    if (!razorpay) {
-      return res.status(503).json({
-        message: "Payment service is not configured yet."
-      });
+const cheeses = [
+  { name: "Mozzarella", price: 40 },
+  { name: "Cheddar", price: 50 },
+  { name: "Parmesan", price: 60 },
+  { name: "Vegan Cheese", price: 65 }
+];
+
+const vegetables = [
+  { name: "Onion", price: 15 },
+  { name: "Tomato", price: 15 },
+  { name: "Capsicum", price: 20 },
+  { name: "Mushroom", price: 25 },
+  { name: "Olives", price: 25 },
+  { name: "Sweet Corn", price: 20 },
+  { name: "Jalapeno", price: 20 },
+  { name: "Pineapple", price: 25 }
+];
+
+const authHeaders = () => ({
+  Authorization: `Bearer ${localStorage.getItem("token")}`
+});
+
+const loadRazorpay = () =>
+  new Promise((resolve) => {
+    if (window.Razorpay) {
+      resolve(true);
+      return;
     }
 
-    const { orderId } = req.body;
+    const script = document.createElement("script");
+    script.src = "https://checkout.razorpay.com/v1/checkout.js";
 
-    if (!orderId || !/^[0-9a-fA-F]{24}$/.test(orderId)) {
-      return res.status(400).json({
-        message: "Invalid order ID."
-      });
+    script.onload = () => resolve(true);
+    script.onerror = () => resolve(false);
+
+    document.body.appendChild(script);
+  });
+
+export default function App() {
+  const [pizzas, setPizzas] = useState([]);
+  const [cart, setCart] = useState([]);
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("All");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const [showCart, setShowCart] = useState(false);
+  const [showLogin, setShowLogin] = useState(false);
+  const [showBuilder, setShowBuilder] = useState(false);
+
+  const [selectedBase, setSelectedBase] = useState(bases[0].name);
+  const [selectedSauce, setSelectedSauce] = useState(sauces[0].name);
+  const [selectedCheese, setSelectedCheese] = useState(cheeses[0].name);
+  const [selectedVegetables, setSelectedVegetables] = useState([]);
+
+  const [authMode, setAuthMode] = useState("login");
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authMessage, setAuthMessage] = useState("");
+  const [authError, setAuthError] = useState("");
+
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+
+  const [deliveryAddress, setDeliveryAddress] = useState("");
+  const [checkoutLoading, setCheckoutLoading] = useState(false);
+  const [checkoutMessage, setCheckoutMessage] = useState("");
+  const [checkoutError, setCheckoutError] = useState("");
+
+  const [loggedInUser, setLoggedInUser] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("user")) || null;
+    } catch {
+      return null;
     }
+  });
 
-    const order = await Order.findOne({
-      _id: orderId,
-      user: req.user._id
-    });
-
-    if (!order) {
-      return res.status(404).json({
-        message: "Order not found."
-      });
-    }
-
-    if (order.paymentStatus !== "pending") {
-      return res.status(400).json({
-        message: "This order cannot be paid."
-      });
-    }
-
-    // Reuse an existing Razorpay order if available.
-    if (order.razorpayOrderId) {
-      const existing = await razorpay.orders.fetch(
-        order.razorpayOrderId
-      );
-
-      if (existing.status === "created" ||
-          existing.status === "attempted") {
-        return res.json({
-          id: existing.id,
-          amount: existing.amount,
-          currency: existing.currency,
-          key: process.env.RAZORPAY_KEY_ID
-        });
+  // LOAD PIZZAS
+  useEffect(() => {
+    async function loadPizzas() {
+      try {
+        const response = await API.get("/pizzas");
+        setPizzas(response.data.pizzas || []);
+      } catch {
+        setError("Unable to load pizzas. Please try again.");
+      } finally {
+        setLoading(false);
       }
     }
 
-    const razorpayOrder = await razorpay.orders.create({
-      amount: Math.round(order.totalAmount * 100),
-      currency: "INR",
-      receipt: order._id.toString()
-    });
+    loadPizzas();
+  }, []);
 
-    order.razorpayOrderId = razorpayOrder.id;
-    await order.save();
+  // EMAIL VERIFICATION AND PASSWORD RESET LINKS
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get("token");
 
-    res.json({
-      id: razorpayOrder.id,
-      amount: razorpayOrder.amount,
-      currency: razorpayOrder.currency,
-      key: process.env.RAZORPAY_KEY_ID
-    });
-
-  } catch (error) {
-    console.error("Create payment error:", error);
-
-    res.status(500).json({
-      message: "Payment order creation failed."
-    });
-  }
-});
-
-// VERIFY PAYMENT
-router.post("/verify", protect, async (req, res) => {
-  try {
-    if (!razorpay) {
-      return res.status(503).json({
-        message: "Payment service is not configured yet."
-      });
+    if (window.location.pathname === "/verify-email" && token) {
+      API.get("/auth/verify-email", { params: { token } })
+        .then((response) => {
+          setShowLogin(true);
+          setAuthMode("login");
+          setAuthMessage(
+            response.data.message ||
+            "Email verified successfully! Please login."
+          );
+          window.history.replaceState({}, "", "/");
+        })
+        .catch((err) => {
+          setShowLogin(true);
+          setAuthError(
+            err.response?.data?.message ||
+            "Email verification failed."
+          );
+        });
     }
 
-    const {
-      orderId,
-      razorpay_order_id,
-      razorpay_payment_id,
-      razorpay_signature
-    } = req.body;
+    if (window.location.pathname === "/reset-password" && token) {
+      setShowLogin(true);
+      setAuthMode("reset");
+    }
+  }, []);
 
-    const order = await Order.findOne({
-      _id: orderId,
-      user: req.user._id
+  const filteredPizzas = useMemo(() => {
+    return pizzas.filter((pizza) => {
+      const matchesSearch = pizza.name
+        .toLowerCase()
+        .includes(search.toLowerCase());
+
+      const matchesCategory =
+        category === "All" || pizza.category === category;
+
+      return pizza.available && matchesSearch && matchesCategory;
     });
+  }, [pizzas, search, category]);
 
-    if (!order ||
-        order.razorpayOrderId !== razorpay_order_id) {
-      return res.status(400).json({
-        message: "Invalid order."
-      });
-    }
-
-    if (order.paymentStatus === "paid") {
-      return res.json({
-        success: true,
-        message: "Payment was already verified.",
-        order
-      });
-    }
-
-    if (!razorpay_payment_id ||
-        !razorpay_signature ||
-        typeof razorpay_signature !== "string") {
-      return res.status(400).json({
-        message: "Payment details are incomplete."
-      });
-    }
-
-    const expectedSignature = crypto
-      .createHmac(
-        "sha256",
-        process.env.RAZORPAY_KEY_SECRET
-      )
-      .update(
-        `${razorpay_order_id}|${razorpay_payment_id}`
-      )
-      .digest("hex");
-
-    const expectedBuffer = Buffer.from(
-      expectedSignature,
-      "hex"
-    );
-
-    const receivedBuffer = Buffer.from(
-      razorpay_signature,
-      "hex"
-    );
-
-    const signaturesMatch =
-      /^[a-f0-9]{64}$/i.test(razorpay_signature) &&
-      expectedBuffer.length === receivedBuffer.length &&
-      crypto.timingSafeEqual(
-        expectedBuffer,
-        receivedBuffer
+  // ADD NORMAL PIZZA
+  const addToCart = (pizza) => {
+    setCart((current) => {
+      const existing = current.find(
+        (item) => item.cartId === pizza._id
       );
 
-    if (!signaturesMatch) {
-      return res.status(400).json({
-        message: "Payment verification failed."
-      });
-    }
+      if (existing) {
+        return current.map((item) =>
+          item.cartId === pizza._id
+            ? { ...item, quantity: item.quantity + 1 }
+            : item
+        );
+      }
 
-    // Confirm the payment with Razorpay itself.
-    const payment = await razorpay.payments.fetch(
-      razorpay_payment_id
+      return [
+        ...current,
+        {
+          ...pizza,
+          cartId: pizza._id,
+          unitPrice: pizza.price,
+          quantity: 1,
+          isCustom: false
+        }
+      ];
+    });
+  };
+
+  // CUSTOM PIZZA BUILDER
+  const toggleVegetable = (vegetable) => {
+    setSelectedVegetables((current) =>
+      current.includes(vegetable)
+        ? current.filter((item) => item !== vegetable)
+        : [...current, vegetable]
     );
+  };
 
-    if (
-      payment.order_id !== razorpay_order_id ||
-      payment.status !== "captured" ||
-      payment.amount !== Math.round(order.totalAmount * 100) ||
-      payment.currency !== "INR"
-    ) {
-      return res.status(400).json({
-        message: "Payment is not successfully captured."
+  const customPrice =
+    bases.find((item) => item.name === selectedBase).price +
+    sauces.find((item) => item.name === selectedSauce).price +
+    cheeses.find((item) => item.name === selectedCheese).price +
+    selectedVegetables.reduce((sum, vegetable) => {
+      const item = vegetables.find((v) => v.name === vegetable);
+      return sum + (item ? item.price : 0);
+    }, 0);
+
+  const addCustomPizza = () => {
+    const customId = "custom-" + Date.now();
+
+    const customPizza = {
+      cartId: customId,
+      _id: customId,
+      name: "My Custom Pizza",
+      price: customPrice,
+      unitPrice: customPrice,
+      quantity: 1,
+      isCustom: true,
+      customization: {
+        base: selectedBase,
+        sauce: selectedSauce,
+        cheese: selectedCheese,
+        vegetables: [...selectedVegetables]
+      }
+    };
+
+    setCart((current) => [...current, customPizza]);
+    setShowBuilder(false);
+    setShowCart(true);
+  };
+
+  // CART QUANTITY
+  const changeQuantity = (id, amount) => {
+    setCart((current) =>
+      current
+        .map((item) =>
+          item.cartId === id
+            ? { ...item, quantity: item.quantity + amount }
+            : item
+        )
+        .filter((item) => item.quantity > 0)
+    );
+  };
+
+  const totalItems = cart.reduce(
+    (sum, item) => sum + item.quantity,
+    0
+  );
+
+  const totalPrice = cart.reduce(
+    (sum, item) => sum + item.unitPrice * item.quantity,
+    0
+  );
+
+  // OPEN AUTHENTICATION
+  const openAuth = (mode = "login") => {
+    setAuthMode(mode);
+    setAuthMessage("");
+    setAuthError("");
+    setShowLogin(true);
+  };
+
+  // LOGIN, REGISTER, FORGOT AND RESET PASSWORD
+  const handleAuth = async (e) => {
+    e.preventDefault();
+
+    setAuthLoading(true);
+    setAuthError("");
+    setAuthMessage("");
+
+    try {
+      if (authMode === "register") {
+        if (password !== confirmPassword) {
+          throw new Error("Passwords do not match.");
+        }
+
+        const response = await API.post("/auth/register", {
+          name,
+          email,
+          password
+        });
+
+        setAuthMessage(
+          response.data.message ||
+          "Registration successful! Check your email for verification."
+        );
+
+        setAuthMode("login");
+        setPassword("");
+        setConfirmPassword("");
+      } else if (authMode === "login") {
+        const response = await API.post("/auth/login", {
+          email,
+          password
+        });
+
+        localStorage.setItem("token", response.data.token);
+        localStorage.setItem(
+          "user",
+          JSON.stringify(response.data.user)
+        );
+
+        setLoggedInUser(response.data.user);
+        setShowLogin(false);
+        setPassword("");
+        setAuthError("");
+        setAuthMessage("");
+
+        if (cart.length > 0) {
+          setShowCart(true);
+        }
+      } else if (authMode === "forgot") {
+        const response = await API.post("/auth/forgot-password", {
+          email
+        });
+
+        setAuthMessage(
+          response.data.message ||
+          "If your account exists, a password reset email has been sent."
+        );
+      } else if (authMode === "reset") {
+        const token = new URLSearchParams(
+          window.location.search
+        ).get("token");
+
+        if (!token) {
+          throw new Error("Password reset token is missing.");
+        }
+
+        if (password !== confirmPassword) {
+          throw new Error("Passwords do not match.");
+        }
+
+        const response = await API.post(
+          `/auth/reset-password/${token}`,
+          { password }
+        );
+
+        setAuthMessage(
+          response.data.message ||
+          "Password reset successful! Please login."
+        );
+
+        setAuthMode("login");
+        setPassword("");
+        setConfirmPassword("");
+        window.history.replaceState({}, "", "/");
+      }
+    } catch (err) {
+      setAuthError(
+        err.response?.data?.message ||
+        err.message ||
+        "Something went wrong. Please try again."
+      );
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  // LOGOUT
+  const logout = () => {
+    localStorage.removeItem("token");
+    localStorage.removeItem("user");
+
+    setLoggedInUser(null);
+    setPassword("");
+    setShowCart(false);
+    openAuth("login");
+    setAuthMessage("You have logged out successfully.");
+  };
+
+  // RAZORPAY CHECKOUT
+  const handleCheckout = async () => {
+    setCheckoutError("");
+    setCheckoutMessage("");
+
+    if (!loggedInUser || !localStorage.getItem("token")) {
+      setShowCart(false);
+      openAuth("login");
+      setAuthMessage("Please login before placing your order.");
+      return;
+    }
+
+    if (!deliveryAddress.trim()) {
+      setCheckoutError("Please enter your delivery address.");
+      return;
+    }
+
+    if (cart.length === 0) {
+      setCheckoutError("Your cart is empty.");
+      return;
+    }
+
+    setCheckoutLoading(true);
+
+    try {
+      // LOAD RAZORPAY CHECKOUT SCRIPT
+      const scriptLoaded = await loadRazorpay();
+
+      if (!scriptLoaded) {
+        throw new Error(
+          "Unable to load Razorpay. Please check your internet connection."
+        );
+      }
+
+      // CREATE ORDER IN OUR BACKEND
+      const orderItems = cart.map((item) => ({
+        pizzaId: item.isCustom ? undefined : item._id,
+        isCustom: item.isCustom === true,
+        quantity: item.quantity,
+        customization: item.isCustom
+          ? item.customization
+          : undefined
+      }));
+
+      const orderResponse = await API.post(
+        "/orders",
+        {
+          items: orderItems,
+          deliveryAddress: deliveryAddress.trim()
+        },
+        { headers: authHeaders() }
+      );
+
+      const savedOrder = orderResponse.data.order;
+
+      if (!savedOrder?._id) {
+        throw new Error("Unable to create your order.");
+      }
+
+      // CREATE RAZORPAY PAYMENT ORDER
+      const paymentResponse = await API.post(
+        "/payments/create-order",
+        { orderId: savedOrder._id },
+        { headers: authHeaders() }
+      );
+
+      const paymentData = paymentResponse.data;
+
+      if (!paymentData.key || !paymentData.id) {
+        throw new Error("Invalid Razorpay payment details.");
+      }
+
+      // OPEN RAZORPAY WINDOW
+      const options = {
+        key: paymentData.key,
+        amount: paymentData.amount,
+        currency: paymentData.currency,
+        name: "PizzaHub",
+        description: "Pizza Delivery Payment",
+        order_id: paymentData.id,
+
+        prefill: {
+          name: loggedInUser.name || "",
+          email: loggedInUser.email || ""
+        },
+
+        theme: {
+          color: "#e85d04"
+        },
+
+        handler: async function (response) {
+          try {
+            setCheckoutMessage("Verifying your payment...");
+
+            const verifyResponse = await API.post(
+              "/payments/verify",
+              {
+                orderId: savedOrder._id,
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature
+              },
+              { headers: authHeaders() }
+            );
+
+            if (!verifyResponse.data.success) {
+              throw new Error("Payment verification failed.");
+            }
+
+            setCart([]);
+            setDeliveryAddress("");
+            setShowCart(false);
+            setCheckoutMessage(
+              `Payment successful! Your order ${savedOrder._id} is confirmed.`
+            );
+            setCheckoutError("");
+
+            alert(
+              "Payment successful! Your pizza order has been confirmed."
+            );
+          } catch (err) {
+            setCheckoutError(
+              err.response?.data?.message ||
+              err.message ||
+              "Payment verification failed. Please contact support with your payment ID."
+            );
+          } finally {
+            setCheckoutLoading(false);
+          }
+        },
+
+        modal: {
+          ondismiss: function () {
+            setCheckoutLoading(false);
+            setCheckoutMessage("");
+            setCheckoutError(
+              "Payment was cancelled. Your order is still pending."
+            );
+          }
+        }
+      };
+
+      const razorpayInstance = new window.Razorpay(options);
+
+      razorpayInstance.on("payment.failed", function (response) {
+        setCheckoutLoading(false);
+        setCheckoutError(
+          response.error?.description ||
+          "Payment failed. Please try again."
+        );
       });
+
+      razorpayInstance.open();
+    } catch (err) {
+      setCheckoutError(
+        err.response?.data?.message ||
+        err.message ||
+        "Unable to start checkout. Please try again."
+      );
+      setCheckoutLoading(false);
     }
+  };
 
-    order.paymentStatus = "paid";
-    order.paymentId = razorpay_payment_id;
-    order.orderStatus = "Order Received";
+  return (
+    <div className="app">
+      <header className="navbar">
+        <a className="brand" href="#home">
+          🍕 Pizza<span>Hub</span>
+        </a>
 
-    await order.save();
+        <nav>
+          <a href="#home">Home</a>
+          <a href="#menu">Our Menu</a>
+          <a href="#about">About</a>
+        </nav>
 
-    const io = req.app.get("io");
+        <div>
+          {loggedInUser ? (
+            <>
+              <span>Hi, {loggedInUser.name}</span>
+              <button className="login-button" onClick={logout}>
+                Logout
+              </button>
+            </>
+          ) : (
+            <button
+              className="login-button"
+              onClick={() => openAuth("login")}
+            >
+              Login / Register
+            </button>
+          )}
 
-    if (io) {
-      io.emit("order-updated", order);
-    }
+          <button
+            className="login-button"
+            onClick={() => setShowCart(true)}
+          >
+            🛒 Cart ({totalItems})
+          </button>
+        </div>
+      </header>
 
-    res.json({
-      success: true,
-      message: "Payment successful!",
-      order
-    });
+      <main>
+        <section className="hero" id="home">
+          <div className="hero-content">
+            <p className="eyebrow">
+              FRESHLY BAKED • ALWAYS DELICIOUS
+            </p>
 
-  } catch (error) {
-    console.error("Payment verification error:", error);
+            <h1>
+              Happiness is
+              <br />
+              <span>a slice of pizza.</span>
+            </h1>
 
-    res.status(500).json({
-      message: "Payment verification failed."
-    });
-  }
-});
+            <p className="hero-description">
+              Discover delicious pizzas, choose your favourite
+              and enjoy every bite.
+            </p>
 
-module.exports = router;
+            <a className="primary-button" href="#menu">
+              Order Now →
+            </a>
+          </div>
+
+          <div className="hero-pizza">🍕</div>
+        </section>
+
+        <section className="menu-section" id="menu">
+          <div className="section-heading">
+            <p className="eyebrow">MADE WITH LOVE</p>
+            <h2>Our Delicious Menu</h2>
+            <p>Fresh flavours, delivered to your door.</p>
+          </div>
+
+          <input
+            type="search"
+            placeholder="Search your favourite pizza..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+
+          <div className="category-filters">
+            {["All", "Vegetarian", "Non-Vegetarian"].map((item) => (
+              <button
+                key={item}
+                className={category === item ? "active" : ""}
+                onClick={() => setCategory(item)}
+              >
+                {item}
+              </button>
+            ))}
+          </div>
+
+          {loading && <p>Loading delicious pizzas...</p>}
+          {error && <p>{error}</p>}
+
+          {!loading && !error && filteredPizzas.length === 0 && (
+            <p>No pizzas found. Try another search.</p>
+          )}
+
+          <div className="pizza-grid">
+            {filteredPizzas.map((pizza) => (
+              <article className="pizza-card" key={pizza._id}>
+                <span className="pizza-tag">{pizza.category}</span>
+                <div className="pizza-image">🍕</div>
+                <h3>{pizza.name}</h3>
+                <p>{pizza.description}</p>
+
+                <div className="pizza-card-bottom">
+                  <strong>₹{pizza.price}</strong>
+                  <button onClick={() => addToCart(pizza)}>
+                    Add +
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        <section className="custom-section" id="about">
+          <div>
+            <p className="eyebrow">YOUR PIZZA, YOUR RULES</p>
+            <h2>Create Your Own Pizza</h2>
+            <p>
+              Choose your base, sauce, cheese and vegetables.
+              Build a pizza that is completely yours.
+            </p>
+          </div>
+
+          <button onClick={() => setShowBuilder(true)}>
+            Start Building →
+          </button>
+        </section>
+      </main>
+
+      <footer>
+        <p>🍕 PizzaHub — Made for pizza lovers.</p>
+        <p>Pizza Delivery Full-Stack Application</p>
+      </footer>
+
+      {/* CUSTOM PIZZA BUILDER */}
+      {showBuilder && (
+        <div className="modal-backdrop">
+          <div
+            className="modal"
+            style={{
+              maxWidth: "650px",
+              maxHeight: "90vh",
+              overflowY: "auto"
+            }}
+          >
+            <button
+              className="close-button"
+              onClick={() => setShowBuilder(false)}
+            >
+              ✕
+            </button>
+
+            <h2>🍕 Build Your Own Pizza</h2>
+            <p>Choose your favourite ingredients.</p>
+
+            <h3>1. Choose your base</h3>
+            {bases.map((item) => (
+              <label
+                key={item.name}
+                style={{ display: "block", margin: "10px 0" }}
+              >
+                <input
+                  type="radio"
+                  name="base"
+                  checked={selectedBase === item.name}
+                  onChange={() => setSelectedBase(item.name)}
+                />
+                {" "}{item.name} — ₹{item.price}
+              </label>
+            ))}
+
+            <hr />
+
+            <h3>2. Choose your sauce</h3>
+            {sauces.map((item) => (
+              <label
+                key={item.name}
+                style={{ display: "block", margin: "10px 0" }}
+              >
+                <input
+                  type="radio"
+                  name="sauce"
+                  checked={selectedSauce === item.name}
+                  onChange={() => setSelectedSauce(item.name)}
+                />
+                {" "}{item.name} — ₹{item.price}
+              </label>
+            ))}
+
+            <hr />
+
+            <h3>3. Choose your cheese</h3>
+            {cheeses.map((item) => (
+              <label
+                key={item.name}
+                style={{ display: "block", margin: "10px 0" }}
+              >
+                <input
+                  type="radio"
+                  name="cheese"
+                  checked={selectedCheese === item.name}
+                  onChange={() => setSelectedCheese(item.name)}
+                />
+                {" "}{item.name} — ₹{item.price}
+              </label>
+            ))}
+
+            <hr />
+
+            <h3>4. Select your vegetables</h3>
+            <p>You can select multiple vegetables.</p>
+
+            {vegetables.map((item) => (
+              <label
+                key={item.name}
+                style={{ display: "block", margin: "10px 0" }}
+              >
+                <input
+                  type="checkbox"
+                  checked={selectedVegetables.includes(item.name)}
+                  onChange={() => toggleVegetable(item.name)}
+                />
+                {" "}{item.name} — ₹{item.price}
+              </label>
+            ))}
+
+            <hr />
+
+            <div
+              style={{
+                background: "#fff3e8",
+                padding: "15px",
+                borderRadius: "10px"
+              }}
+            >
+              <h3>Your Pizza Summary</h3>
+              <p>Base: {selectedBase}</p>
+              <p>Sauce: {selectedSauce}</p>
+              <p>Cheese: {selectedCheese}</p>
+              <p>
+                Vegetables: {selectedVegetables.length
+                  ? selectedVegetables.join(", ")
+                  : "None selected"}
+              </p>
+              <h2>Total: ₹{customPrice}</h2>
+            </div>
+
+            <button
+              className="primary-button"
+              style={{ marginTop: "15px", width: "100%" }}
+              onClick={addCustomPizza}
+            >
+              Add Custom Pizza to Cart — ₹{customPrice}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* SHOPPING CART AND CHECKOUT */}
+      {showCart && (
+        <div className="modal-backdrop">
+          <div
+            className="modal"
+            style={{
+              maxWidth: "600px",
+              maxHeight: "90vh",
+              overflowY: "auto"
+            }}
+          >
+            <button
+              className="close-button"
+              onClick={() => setShowCart(false)}
+            >
+              ✕
+            </button>
+
+            <h2>Your Shopping Cart 🛒</h2>
+
+            {cart.length === 0 && <p>Your cart is empty.</p>}
+
+            {cart.map((item) => (
+              <div
+                key={item.cartId}
+                style={{
+                  marginBottom: "15px",
+                  paddingBottom: "12px",
+                  borderBottom: "1px solid #ddd"
+                }}
+              >
+                <h3>{item.name}</h3>
+                <p>₹{item.unitPrice} × {item.quantity}</p>
+
+                {item.isCustom && (
+                  <div>
+                    <p>Base: {item.customization.base}</p>
+                    <p>Sauce: {item.customization.sauce}</p>
+                    <p>Cheese: {item.customization.cheese}</p>
+                    <p>
+                      Vegetables: {item.customization.vegetables.join(", ") || "None"}
+                    </p>
+                  </div>
+                )}
+
+                <button
+                  onClick={() => changeQuantity(item.cartId, -1)}
+                >
+                  −
+                </button>
+
+                <strong> {item.quantity} </strong>
+
+                <button
+                  onClick={() => changeQuantity(item.cartId, 1)}
+                >
+                  +
+                </button>
+              </div>
+            ))}
+
+            <h3>Total: ₹{totalPrice}</h3>
+
+            {cart.length > 0 && (
+              <>
+                <label
+                  htmlFor="delivery-address"
+                  style={{ display: "block", margin: "15px 0 8px" }}
+                >
+                  **Delivery Address**
+                </label>
+
+                <textarea
+                  id="delivery-address"
+                  placeholder="Enter your complete delivery address..."
+                  value={deliveryAddress}
+                  onChange={(e) => setDeliveryAddress(e.target.value)}
+                  rows={3}
+                  maxLength={500}
+                  style={{
+                    width: "100%",
+                    padding: "12px",
+                    borderRadius: "8px",
+                    boxSizing: "border-box"
+                  }}
+                />
+
+                {!loggedInUser && (
+                  <p>Please login before placing your order.</p>
+                )}
+
+                {checkoutError && (
+                  <p style={{ color: "red" }}>{checkoutError}</p>
+                )}
+
+                {checkoutMessage && (
+                  <p style={{ color: "green" }}>{checkoutMessage}</p>
+                )}
+
+                <button
+                  className="primary-button"
+                  style={{ width: "100%", marginTop: "15px" }}
+                  disabled={checkoutLoading}
+                  onClick={handleCheckout}
+                >
+                  {checkoutLoading
+                    ? "Processing..."
+                    : `Proceed to Payment — ₹${totalPrice}`}
+                </button>
+
+                <p style={{ fontSize: "12px", marginTop: "10px" }}>
+                  Secure payment through Razorpay Test Mode.
+                  No real money is charged in test mode.
+                </p>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* LOGIN AND REGISTRATION */}
+      {showLogin && (
+        <div className="modal-backdrop">
+          <div className="modal">
+            <button
+              className="close-button"
+              onClick={() => setShowLogin(false)}
+            >
+              ✕
+            </button>
+
+            <h2>
+              {authMode === "register" && "Create Your Account"}
+              {authMode === "login" && "Welcome to PizzaHub!"}
+              {authMode === "forgot" && "Forgot Password?"}
+              {authMode === "reset" && "Create New Password"}
+            </h2>
+
+            {authMessage && (
+              <p style={{ color: "green" }}>{authMessage}</p>
+            )}
+
+            {authError && (
+              <p style={{ color: "red" }}>{authError}</p>
+            )}
+
+            <form onSubmit={handleAuth}>
+              {authMode === "register" && (
+                <input
+                  type="text"
+                  placeholder="Your full name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  required
+                />
+              )}
+
+              {authMode !== "reset" && (
+                <input
+                  type="email"
+                  placeholder="Email address"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                />
+              )}
+
+              {(authMode === "login" ||
+                authMode === "register" ||
+                authMode === "reset") && (
+                <input
+                  type="password"
+                  placeholder={
+                    authMode === "reset"
+                      ? "New password"
+                      : "Password"
+                  }
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  minLength={8}
+                  required
+                />
+              )}
+
+              {(authMode === "register" ||
+                authMode === "reset") && (
+                <input
+                  type="password"
+                  placeholder="Confirm password"
+                  value={confirmPassword}
+                  onChange={(e) =>
+                    setConfirmPassword(e.target.value)
+                  }
+                  minLength={8}
+                  required
+                />
+              )}
+
+              <button
+                type="submit"
+                className="primary-button"
+                disabled={authLoading}
+              >
+                {authLoading
+                  ? "Please wait..."
+                  : authMode === "register"
+                    ? "Create Account"
+                    : authMode === "forgot"
+                      ? "Send Reset Link"
+                      : authMode === "reset"
+                        ? "Reset Password"
+                        : "Login"}
+              </button>
+            </form>
+
+            {authMode === "login" && (
+              <>
+                <p>
+                  Don't have an account?{" "}
+                  <button
+                    onClick={() => openAuth("register")}
+                  >
+                    Register
+                  </button>
+                </p>
+
+                <button onClick={() => openAuth("forgot")}>
+                  Forgot Password?
+                </button>
+              </>
+            )}
+
+            {authMode === "register" && (
+              <p>
+                Already have an account?{" "}
+                <button onClick={() => openAuth("login")}>
+                  Login
+                </button>
+              </p>
+            )}
+
+            {(authMode === "forgot" ||
+              authMode === "reset") && (
+              <p>
+                <button onClick={() => openAuth("login")}>
+                  Back to Login
+                </button>
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
