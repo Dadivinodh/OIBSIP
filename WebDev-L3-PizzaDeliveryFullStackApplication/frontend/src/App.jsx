@@ -68,6 +68,12 @@ export default function App() {
   const [showLogin, setShowLogin] = useState(false);
   const [showBuilder, setShowBuilder] = useState(false);
 
+  // ORDER TRACKING
+  const [showOrders, setShowOrders] = useState(false);
+  const [myOrders, setMyOrders] = useState([]);
+  const [ordersLoading, setOrdersLoading] = useState(false);
+  const [ordersError, setOrdersError] = useState("");
+
   const [selectedBase, setSelectedBase] = useState(bases[0].name);
   const [selectedSauce, setSelectedSauce] = useState(sauces[0].name);
   const [selectedCheese, setSelectedCheese] = useState(cheeses[0].name);
@@ -360,10 +366,39 @@ export default function App() {
     localStorage.removeItem("user");
 
     setLoggedInUser(null);
+    setMyOrders([]);
+    setShowOrders(false);
     setPassword("");
     setShowCart(false);
     openAuth("login");
     setAuthMessage("You have logged out successfully.");
+  };
+
+  // LOAD CUSTOMER ORDERS
+  const loadMyOrders = async () => {
+    if (!localStorage.getItem("token")) {
+      openAuth("login");
+      return;
+    }
+
+    setShowOrders(true);
+    setOrdersLoading(true);
+    setOrdersError("");
+
+    try {
+      const response = await API.get("/orders/my-orders", {
+        headers: authHeaders()
+      });
+
+      setMyOrders(response.data.orders || []);
+    } catch (err) {
+      setOrdersError(
+        err.response?.data?.message ||
+        "Unable to load your orders. Please try again."
+      );
+    } finally {
+      setOrdersLoading(false);
+    }
   };
 
   // RAZORPAY CHECKOUT
@@ -391,7 +426,6 @@ export default function App() {
     setCheckoutLoading(true);
 
     try {
-      // LOAD RAZORPAY CHECKOUT SCRIPT
       const scriptLoaded = await loadRazorpay();
 
       if (!scriptLoaded) {
@@ -400,7 +434,7 @@ export default function App() {
         );
       }
 
-      // CREATE ORDER IN OUR BACKEND
+      // CREATE ORDER IN BACKEND
       const orderItems = cart.map((item) => ({
         pizzaId: item.isCustom ? undefined : item._id,
         isCustom: item.isCustom === true,
@@ -438,7 +472,7 @@ export default function App() {
         throw new Error("Invalid Razorpay payment details.");
       }
 
-      // OPEN RAZORPAY WINDOW
+      // OPEN RAZORPAY CHECKOUT
       const options = {
         key: paymentData.key,
         amount: paymentData.amount,
@@ -471,21 +505,31 @@ export default function App() {
               { headers: authHeaders() }
             );
 
-            if (!verifyResponse.data.success) {
+            if (
+              !verifyResponse.data.success &&
+              verifyResponse.data.order?.paymentStatus !== "paid"
+            ) {
               throw new Error("Payment verification failed.");
             }
 
             setCart([]);
             setDeliveryAddress("");
             setShowCart(false);
+
             setCheckoutMessage(
               `Payment successful! Your order ${savedOrder._id} is confirmed.`
             );
+
             setCheckoutError("");
 
             alert(
               "Payment successful! Your pizza order has been confirmed."
             );
+
+            // Refresh order history if it is open
+            if (showOrders) {
+              loadMyOrders();
+            }
           } catch (err) {
             setCheckoutError(
               err.response?.data?.message ||
@@ -512,6 +556,7 @@ export default function App() {
 
       razorpayInstance.on("payment.failed", function (response) {
         setCheckoutLoading(false);
+
         setCheckoutError(
           response.error?.description ||
           "Payment failed. Please try again."
@@ -525,12 +570,14 @@ export default function App() {
         err.message ||
         "Unable to start checkout. Please try again."
       );
+
       setCheckoutLoading(false);
     }
   };
 
   return (
     <div className="app">
+      {/* NAVIGATION */}
       <header className="navbar">
         <a className="brand" href="#home">
           🍕 Pizza<span>Hub</span>
@@ -546,6 +593,14 @@ export default function App() {
           {loggedInUser ? (
             <>
               <span>Hi, {loggedInUser.name}</span>
+
+              <button
+                className="login-button"
+                onClick={loadMyOrders}
+              >
+                My Orders
+              </button>
+
               <button className="login-button" onClick={logout}>
                 Logout
               </button>
@@ -569,6 +624,7 @@ export default function App() {
       </header>
 
       <main>
+        {/* HERO */}
         <section className="hero" id="home">
           <div className="hero-content">
             <p className="eyebrow">
@@ -594,6 +650,7 @@ export default function App() {
           <div className="hero-pizza">🍕</div>
         </section>
 
+        {/* MENU */}
         <section className="menu-section" id="menu">
           <div className="section-heading">
             <p className="eyebrow">MADE WITH LOVE</p>
@@ -631,12 +688,15 @@ export default function App() {
             {filteredPizzas.map((pizza) => (
               <article className="pizza-card" key={pizza._id}>
                 <span className="pizza-tag">{pizza.category}</span>
+
                 <div className="pizza-image">🍕</div>
+
                 <h3>{pizza.name}</h3>
                 <p>{pizza.description}</p>
 
                 <div className="pizza-card-bottom">
                   <strong>₹{pizza.price}</strong>
+
                   <button onClick={() => addToCart(pizza)}>
                     Add +
                   </button>
@@ -646,10 +706,13 @@ export default function App() {
           </div>
         </section>
 
+        {/* CUSTOM PIZZA SECTION */}
         <section className="custom-section" id="about">
           <div>
             <p className="eyebrow">YOUR PIZZA, YOUR RULES</p>
+
             <h2>Create Your Own Pizza</h2>
+
             <p>
               Choose your base, sauce, cheese and vegetables.
               Build a pizza that is completely yours.
@@ -662,10 +725,182 @@ export default function App() {
         </section>
       </main>
 
+      {/* FOOTER */}
       <footer>
         <p>🍕 PizzaHub — Made for pizza lovers.</p>
         <p>Pizza Delivery Full-Stack Application</p>
       </footer>
+
+      {/* CUSTOMER ORDER HISTORY AND TRACKING */}
+      {showOrders && (
+        <div className="modal-backdrop">
+          <div
+            className="modal"
+            style={{
+              maxWidth: "650px",
+              maxHeight: "90vh",
+              overflowY: "auto"
+            }}
+          >
+            <button
+              className="close-button"
+              onClick={() => setShowOrders(false)}
+            >
+              ✕
+            </button>
+
+            <h2>📦 My Orders</h2>
+
+            <p>View your orders and delivery progress.</p>
+
+            {ordersLoading && (
+              <p>Loading your orders...</p>
+            )}
+
+            {ordersError && (
+              <p style={{ color: "red" }}>
+                {ordersError}
+              </p>
+            )}
+
+            {!ordersLoading &&
+              !ordersError &&
+              myOrders.length === 0 && (
+                <p>You haven't placed any orders yet.</p>
+              )}
+
+            {!ordersLoading &&
+              myOrders.map((order) => {
+                const stages = [
+                  "Order Received",
+                  "In Kitchen",
+                  "Sent to Delivery",
+                  "Delivered"
+                ];
+
+                const currentStage = stages.indexOf(
+                  order.orderStatus
+                );
+
+                return (
+                  <div
+                    key={order._id}
+                    style={{
+                      border: "1px solid #ddd",
+                      borderRadius: "12px",
+                      padding: "15px",
+                      marginTop: "15px"
+                    }}
+                  >
+                    <h3>
+                      Order #{order._id.slice(-8)}
+                    </h3>
+
+                    <p>
+                      <strong>Date:</strong>{" "}
+                      {new Date(
+                        order.createdAt
+                      ).toLocaleString()}
+                    </p>
+
+                    <p>
+                      <strong>Items:</strong>
+                    </p>
+
+                    {order.items.map((item) => (
+                      <p key={item._id}>
+                        🍕 {item.name} × {item.quantity}
+                        {" — "}₹{item.price * item.quantity}
+                      </p>
+                    ))}
+
+                    <h3>
+                      Total: ₹{order.totalAmount}
+                    </h3>
+
+                    <p>
+                      <strong>Payment:</strong>{" "}
+                      <span
+                        style={{
+                          color:
+                            order.paymentStatus === "paid"
+                              ? "green"
+                              : order.paymentStatus === "pending"
+                                ? "#d97706"
+                                : "red",
+                          fontWeight: "bold"
+                        }}
+                      >
+                        {order.paymentStatus.toUpperCase()}
+                      </span>
+                    </p>
+
+                    <p>
+                      <strong>Order status:</strong>{" "}
+                      {order.orderStatus}
+                    </p>
+
+                    <p>
+                      <strong>Delivery address:</strong>{" "}
+                      {order.deliveryAddress}
+                    </p>
+
+                    <hr />
+
+                    <h3>Delivery Tracking</h3>
+
+                    {order.orderStatus === "Cancelled" ? (
+                      <p style={{ color: "red" }}>
+                        ❌ This order has been cancelled.
+                      </p>
+                    ) : (
+                      <div>
+                        {stages.map((stage, index) => {
+                          const completed =
+                            currentStage >= index &&
+                            currentStage !== -1;
+
+                          return (
+                            <div
+                              key={stage}
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: "10px",
+                                margin: "12px 0",
+                                color: completed
+                                  ? "green"
+                                  : "#999"
+                              }}
+                            >
+                              <span style={{ fontSize: "20px" }}>
+                                {completed ? "✅" : "⭕"}
+                              </span>
+
+                              <strong>{stage}</strong>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+
+            <button
+              className="primary-button"
+              style={{
+                width: "100%",
+                marginTop: "20px"
+              }}
+              onClick={loadMyOrders}
+              disabled={ordersLoading}
+            >
+              {ordersLoading ? "Refreshing..." : "Refresh Orders"}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* CUSTOM PIZZA BUILDER */}
       {showBuilder && (
@@ -686,13 +921,18 @@ export default function App() {
             </button>
 
             <h2>🍕 Build Your Own Pizza</h2>
+
             <p>Choose your favourite ingredients.</p>
 
             <h3>1. Choose your base</h3>
+
             {bases.map((item) => (
               <label
                 key={item.name}
-                style={{ display: "block", margin: "10px 0" }}
+                style={{
+                  display: "block",
+                  margin: "10px 0"
+                }}
               >
                 <input
                   type="radio"
@@ -707,10 +947,14 @@ export default function App() {
             <hr />
 
             <h3>2. Choose your sauce</h3>
+
             {sauces.map((item) => (
               <label
                 key={item.name}
-                style={{ display: "block", margin: "10px 0" }}
+                style={{
+                  display: "block",
+                  margin: "10px 0"
+                }}
               >
                 <input
                   type="radio"
@@ -725,10 +969,14 @@ export default function App() {
             <hr />
 
             <h3>3. Choose your cheese</h3>
+
             {cheeses.map((item) => (
               <label
                 key={item.name}
-                style={{ display: "block", margin: "10px 0" }}
+                style={{
+                  display: "block",
+                  margin: "10px 0"
+                }}
               >
                 <input
                   type="radio"
@@ -743,12 +991,16 @@ export default function App() {
             <hr />
 
             <h3>4. Select your vegetables</h3>
+
             <p>You can select multiple vegetables.</p>
 
             {vegetables.map((item) => (
               <label
                 key={item.name}
-                style={{ display: "block", margin: "10px 0" }}
+                style={{
+                  display: "block",
+                  margin: "10px 0"
+                }}
               >
                 <input
                   type="checkbox"
@@ -769,20 +1021,27 @@ export default function App() {
               }}
             >
               <h3>Your Pizza Summary</h3>
+
               <p>Base: {selectedBase}</p>
               <p>Sauce: {selectedSauce}</p>
               <p>Cheese: {selectedCheese}</p>
+
               <p>
-                Vegetables: {selectedVegetables.length
+                Vegetables:{" "}
+                {selectedVegetables.length
                   ? selectedVegetables.join(", ")
                   : "None selected"}
               </p>
+
               <h2>Total: ₹{customPrice}</h2>
             </div>
 
             <button
               className="primary-button"
-              style={{ marginTop: "15px", width: "100%" }}
+              style={{
+                marginTop: "15px",
+                width: "100%"
+              }}
               onClick={addCustomPizza}
             >
               Add Custom Pizza to Cart — ₹{customPrice}
@@ -811,7 +1070,9 @@ export default function App() {
 
             <h2>Your Shopping Cart 🛒</h2>
 
-            {cart.length === 0 && <p>Your cart is empty.</p>}
+            {cart.length === 0 && (
+              <p>Your cart is empty.</p>
+            )}
 
             {cart.map((item) => (
               <div
@@ -823,21 +1084,28 @@ export default function App() {
                 }}
               >
                 <h3>{item.name}</h3>
-                <p>₹{item.unitPrice} × {item.quantity}</p>
+
+                <p>
+                  ₹{item.unitPrice} × {item.quantity}
+                </p>
 
                 {item.isCustom && (
                   <div>
                     <p>Base: {item.customization.base}</p>
                     <p>Sauce: {item.customization.sauce}</p>
                     <p>Cheese: {item.customization.cheese}</p>
+
                     <p>
-                      Vegetables: {item.customization.vegetables.join(", ") || "None"}
+                      Vegetables:{" "}
+                      {item.customization.vegetables.join(", ") || "None"}
                     </p>
                   </div>
                 )}
 
                 <button
-                  onClick={() => changeQuantity(item.cartId, -1)}
+                  onClick={() =>
+                    changeQuantity(item.cartId, -1)
+                  }
                 >
                   −
                 </button>
@@ -845,7 +1113,9 @@ export default function App() {
                 <strong> {item.quantity} </strong>
 
                 <button
-                  onClick={() => changeQuantity(item.cartId, 1)}
+                  onClick={() =>
+                    changeQuantity(item.cartId, 1)
+                  }
                 >
                   +
                 </button>
@@ -858,16 +1128,21 @@ export default function App() {
               <>
                 <label
                   htmlFor="delivery-address"
-                  style={{ display: "block", margin: "15px 0 8px" }}
+                  style={{
+                    display: "block",
+                    margin: "15px 0 8px"
+                  }}
                 >
-                  **Delivery Address**
+                  Delivery Address
                 </label>
 
                 <textarea
                   id="delivery-address"
                   placeholder="Enter your complete delivery address..."
                   value={deliveryAddress}
-                  onChange={(e) => setDeliveryAddress(e.target.value)}
+                  onChange={(e) =>
+                    setDeliveryAddress(e.target.value)
+                  }
                   rows={3}
                   maxLength={500}
                   style={{
@@ -879,20 +1154,29 @@ export default function App() {
                 />
 
                 {!loggedInUser && (
-                  <p>Please login before placing your order.</p>
+                  <p>
+                    Please login before placing your order.
+                  </p>
                 )}
 
                 {checkoutError && (
-                  <p style={{ color: "red" }}>{checkoutError}</p>
+                  <p style={{ color: "red" }}>
+                    {checkoutError}
+                  </p>
                 )}
 
                 {checkoutMessage && (
-                  <p style={{ color: "green" }}>{checkoutMessage}</p>
+                  <p style={{ color: "green" }}>
+                    {checkoutMessage}
+                  </p>
                 )}
 
                 <button
                   className="primary-button"
-                  style={{ width: "100%", marginTop: "15px" }}
+                  style={{
+                    width: "100%",
+                    marginTop: "15px"
+                  }}
                   disabled={checkoutLoading}
                   onClick={handleCheckout}
                 >
@@ -901,7 +1185,12 @@ export default function App() {
                     : `Proceed to Payment — ₹${totalPrice}`}
                 </button>
 
-                <p style={{ fontSize: "12px", marginTop: "10px" }}>
+                <p
+                  style={{
+                    fontSize: "12px",
+                    marginTop: "10px"
+                  }}
+                >
                   Secure payment through Razorpay Test Mode.
                   No real money is charged in test mode.
                 </p>
@@ -930,11 +1219,15 @@ export default function App() {
             </h2>
 
             {authMessage && (
-              <p style={{ color: "green" }}>{authMessage}</p>
+              <p style={{ color: "green" }}>
+                {authMessage}
+              </p>
             )}
 
             {authError && (
-              <p style={{ color: "red" }}>{authError}</p>
+              <p style={{ color: "red" }}>
+                {authError}
+              </p>
             )}
 
             <form onSubmit={handleAuth}>
@@ -1017,7 +1310,9 @@ export default function App() {
                   </button>
                 </p>
 
-                <button onClick={() => openAuth("forgot")}>
+                <button
+                  onClick={() => openAuth("forgot")}
+                >
                   Forgot Password?
                 </button>
               </>
@@ -1026,7 +1321,9 @@ export default function App() {
             {authMode === "register" && (
               <p>
                 Already have an account?{" "}
-                <button onClick={() => openAuth("login")}>
+                <button
+                  onClick={() => openAuth("login")}
+                >
                   Login
                 </button>
               </p>
@@ -1035,7 +1332,9 @@ export default function App() {
             {(authMode === "forgot" ||
               authMode === "reset") && (
               <p>
-                <button onClick={() => openAuth("login")}>
+                <button
+                  onClick={() => openAuth("login")}
+                >
                   Back to Login
                 </button>
               </p>
