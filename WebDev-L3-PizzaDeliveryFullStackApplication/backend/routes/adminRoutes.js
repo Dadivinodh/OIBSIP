@@ -8,6 +8,10 @@ const { protect, adminOnly } = require("../middleware/auth");
 const Inventory = require("../models/Inventory");
 const Order = require("../models/Order");
 const Pizza = require("../models/Pizza");
+const User = require("../models/User");
+const Coupon = require("../models/Coupon");
+const WebsiteSettings = require("../models/WebsiteSettings");
+const Razorpay = require("razorpay");
 
 // All routes below require admin authorization
 router.use(protect, adminOnly);
@@ -259,6 +263,237 @@ router.post("/inventory", async (req, res) => {
     });
   } catch (error) {
     res.status(500).json({ message: "Inventory update failed" });
+  }
+});
+
+
+// ===============================
+// WEBSITE SETTINGS
+// ===============================
+router.get("/settings", async (req, res) => {
+  try {
+    let settings = await WebsiteSettings.findOne({ key: "main" });
+    if (!settings) settings = await WebsiteSettings.create({ key: "main" });
+    res.json(settings);
+  } catch (error) {
+    res.status(500).json({ message: "Unable to load website settings" });
+  }
+});
+
+router.put("/settings", async (req, res) => {
+  try {
+    const allowed = [
+      "siteName", "tagline", "logoUrl", "faviconUrl", "primaryColor",
+      "secondaryColor", "heroTitle", "heroSubtitle", "heroImage",
+      "contactEmail", "contactPhone", "address", "aboutText",
+      "socialLinks", "maintenanceMode"
+    ];
+    const updates = {};
+    for (const key of allowed) {
+      if (req.body[key] !== undefined) updates[key] = req.body[key];
+    }
+    let settings = await WebsiteSettings.findOneAndUpdate(
+      { key: "main" }, { $set: updates },
+      { new: true, upsert: true, runValidators: true }
+    );
+    res.json({ message: "Website settings saved", settings });
+  } catch (error) {
+    res.status(400).json({ message: error.message || "Unable to save settings" });
+  }
+});
+
+// ===============================
+// CUSTOMER MANAGEMENT
+// ===============================
+router.get("/customers", async (req, res) => {
+  try {
+    const customers = await User.find({ role: "user" })
+      .select("name email isVerified isBlocked createdAt")
+      .sort({ createdAt: -1 });
+    res.json(customers);
+  } catch (error) {
+    res.status(500).json({ message: "Unable to load customers" });
+  }
+});
+
+router.patch("/customers/:id/status", async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: "Invalid customer ID" });
+    }
+    const { isBlocked } = req.body;
+    if (typeof isBlocked !== "boolean") {
+      return res.status(400).json({ message: "isBlocked must be true or false" });
+    }
+    const customer = await User.findOneAndUpdate(
+      { _id: req.params.id, role: "user" },
+      { isBlocked }, { new: true }
+    ).select("name email isVerified isBlocked");
+    if (!customer) return res.status(404).json({ message: "Customer not found" });
+    res.json({ message: isBlocked ? "Customer blocked" : "Customer unblocked", customer });
+  } catch (error) {
+    res.status(500).json({ message: "Unable to update customer" });
+  }
+});
+
+router.get("/customers/:id/orders", async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: "Invalid customer ID" });
+    }
+    const orders = await Order.find({ user: req.params.id }).sort({ createdAt: -1 });
+    res.json(orders);
+  } catch (error) {
+    res.status(500).json({ message: "Unable to load customer orders" });
+  }
+});
+
+// ===============================
+// COUPON MANAGEMENT
+// ===============================
+router.get("/coupons", async (req, res) => {
+  try {
+    res.json(await Coupon.find().sort({ createdAt: -1 }));
+  } catch (error) {
+    res.status(500).json({ message: "Unable to load coupons" });
+  }
+});
+
+router.post("/coupons", async (req, res) => {
+  try {
+    const { code, description, discountType, discountValue, minimumOrder, maxDiscount, usageLimit, expiresAt, active } = req.body;
+    const normalized = String(code || "").trim().toUpperCase();
+    if (!/^[A-Z0-9_-]{3,24}$/.test(normalized)) {
+      return res.status(400).json({ message: "Coupon code must be 3-24 letters, numbers, _ or -" });
+    }
+    const value = Number(discountValue);
+    if (!Number.isFinite(value) || value <= 0 || (discountType === "percentage" && value > 100)) {
+      return res.status(400).json({ message: "Enter a valid discount value" });
+    }
+    const coupon = await Coupon.create({
+      code: normalized, description: description || "", discountType: discountType || "percentage",
+      discountValue: value, minimumOrder: Number(minimumOrder || 0),
+      maxDiscount: Number(maxDiscount || 0), usageLimit: Number(usageLimit || 0),
+      expiresAt: expiresAt || null, active: active !== false
+    });
+    res.status(201).json({ message: "Coupon created", coupon });
+  } catch (error) {
+    res.status(400).json({ message: error.code === 11000 ? "Coupon code already exists" : (error.message || "Unable to create coupon") });
+  }
+});
+
+router.put("/coupons/:id", async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ message: "Invalid coupon ID" });
+    const updates = { ...req.body };
+    delete updates.usedCount;
+    if (updates.code) updates.code = String(updates.code).trim().toUpperCase();
+    const coupon = await Coupon.findByIdAndUpdate(req.params.id, { $set: updates }, { new: true, runValidators: true });
+    if (!coupon) return res.status(404).json({ message: "Coupon not found" });
+    res.json({ message: "Coupon updated", coupon });
+  } catch (error) {
+    res.status(400).json({ message: error.code === 11000 ? "Coupon code already exists" : (error.message || "Unable to update coupon") });
+  }
+});
+
+router.delete("/coupons/:id", async (req, res) => {
+  try {
+    const coupon = await Coupon.findByIdAndDelete(req.params.id);
+    if (!coupon) return res.status(404).json({ message: "Coupon not found" });
+    res.json({ message: "Coupon deleted" });
+  } catch (error) {
+    res.status(500).json({ message: "Unable to delete coupon" });
+  }
+});
+
+// ===============================
+// ANALYTICS
+// ===============================
+router.get("/analytics", async (req, res) => {
+  try {
+    const paid = await Order.find({ paymentStatus: "paid" }).select("totalAmount createdAt items");
+    const allOrders = await Order.countDocuments();
+    const customers = await User.countDocuments({ role: "user" });
+    const pendingOrders = await Order.countDocuments({ paymentStatus: "paid", orderStatus: { $nin: ["Delivered", "Cancelled"] } });
+    const totalRevenue = paid.reduce((sum, order) => sum + order.totalAmount, 0);
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const todayRevenue = paid.filter(o => new Date(o.createdAt) >= today).reduce((sum, o) => sum + o.totalAmount, 0);
+    const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
+    const monthRevenue = paid.filter(o => new Date(o.createdAt) >= monthStart).reduce((sum, o) => sum + o.totalAmount, 0);
+    const popular = {};
+    for (const order of paid) for (const item of order.items) popular[item.name] = (popular[item.name] || 0) + item.quantity;
+    const topItems = Object.entries(popular).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([name, quantity]) => ({ name, quantity }));
+    res.json({ allOrders, paidOrders: paid.length, customers, pendingOrders, totalRevenue, todayRevenue, monthRevenue, topItems });
+  } catch (error) {
+    res.status(500).json({ message: "Unable to load analytics" });
+  }
+});
+
+// ===============================
+// PAYMENT REFUNDS (RAZORPAY)
+// ===============================
+router.post("/payments/:orderId/refund", async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.orderId)) return res.status(400).json({ message: "Invalid order ID" });
+    if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) {
+      return res.status(503).json({ message: "Razorpay is not configured" });
+    }
+    const order = await Order.findById(req.params.orderId);
+    if (!order) return res.status(404).json({ message: "Order not found" });
+    if (order.paymentStatus !== "paid" || !order.paymentId) {
+      return res.status(400).json({ message: "Only paid orders can be refunded" });
+    }
+    const razorpay = new Razorpay({ key_id: process.env.RAZORPAY_KEY_ID, key_secret: process.env.RAZORPAY_KEY_SECRET });
+    const refund = await razorpay.payments.refund(order.paymentId, {
+      amount: Math.round(order.totalAmount * 100),
+      notes: { orderId: order._id.toString(), reason: String(req.body.reason || "Admin requested refund").slice(0, 200) }
+    });
+    order.paymentStatus = "refunded";
+    order.orderStatus = "Cancelled";
+    await order.save();
+    res.json({ message: "Refund request submitted to Razorpay", refund, order });
+  } catch (error) {
+    console.error("Refund error:", error);
+    res.status(500).json({ message: error.error?.description || error.message || "Refund failed" });
+  }
+});
+
+// ===============================
+// ADMIN ACCOUNT MANAGEMENT
+// ===============================
+router.get("/admins", async (req, res) => {
+  try {
+    const admins = await User.find({ role: "admin" }).select("name email isVerified createdAt");
+    res.json(admins);
+  } catch (error) {
+    res.status(500).json({ message: "Unable to load administrators" });
+  }
+});
+
+router.patch("/admins/:id/role", async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ message: "Invalid user ID" });
+    if (String(req.user._id) === req.params.id) return res.status(400).json({ message: "You cannot change your own administrator role" });
+    const { role } = req.body;
+    if (!["admin", "user"].includes(role)) return res.status(400).json({ message: "Invalid role" });
+    const target = await User.findById(req.params.id);
+    if (!target) return res.status(404).json({ message: "Account not found" });
+    target.role = role;
+    await target.save();
+    res.json({ message: "Account role updated" });
+  } catch (error) {
+    res.status(500).json({ message: "Unable to update account role" });
+  }
+});
+
+router.delete("/inventory/:id", async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ message: "Invalid inventory ID" });
+    const item = await Inventory.findByIdAndDelete(req.params.id);
+    if (!item) return res.status(404).json({ message: "Inventory item not found" });
+    res.json({ message: "Inventory item deleted" });
+  } catch (error) {
+    res.status(500).json({ message: "Unable to delete inventory item" });
   }
 });
 
