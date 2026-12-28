@@ -1,1352 +1,180 @@
-
 import React, { useEffect, useMemo, useState } from "react";
 import API from "./api";
-import Admin from "./Admin";
 
-const bases = [
-  { name: "Classic Hand Tossed", price: 100 },
-  { name: "Thin Crust", price: 120 },
-  { name: "Cheese Burst", price: 150 },
-  { name: "Whole Wheat", price: 130 },
-  { name: "Pan Pizza", price: 140 }
+const EMPTY_PIZZA = { name: "", description: "", image: "", price: "", category: "Vegetarian", available: true };
+const EMPTY_STOCK = { name: "", category: "base", quantity: "", unit: "pieces", lowStockThreshold: 5 };
+const EMPTY_COUPON = { code: "", description: "", discountType: "percentage", discountValue: 10, minimumOrder: 0, maxDiscount: 0, usageLimit: 0, expiresAt: "", active: true };
+const EMPTY_SETTINGS = { siteName: "PizzaHub", tagline: "Fresh pizza, delivered with love.", logoUrl: "", faviconUrl: "", primaryColor: "#e85d04", secondaryColor: "#242424", heroTitle: "", heroSubtitle: "", heroImage: "", contactEmail: "", contactPhone: "", address: "", aboutText: "", socialLinks: { instagram: "", facebook: "", youtube: "" }, maintenanceMode: false };
+
+const tabs = [
+  ["overview", "▦ Overview"], ["settings", "⚙ Website settings"], ["menu", "🍕 Menu"],
+  ["orders", "📦 Orders"], ["inventory", "📊 Inventory"], ["customers", "👥 Customers"],
+  ["coupons", "🎟 Coupons"], ["payments", "💳 Payments"], ["analytics", "📈 Analytics"],
+  ["admins", "🛡 Administrators"]
 ];
 
-const sauces = [
-  { name: "Classic Tomato", price: 20 },
-  { name: "Spicy Red", price: 25 },
-  { name: "BBQ Sauce", price: 30 },
-  { name: "Pesto Sauce", price: 40 },
-  { name: "Creamy Garlic", price: 35 }
-];
-
-const cheeses = [
-  { name: "Mozzarella", price: 40 },
-  { name: "Cheddar", price: 50 },
-  { name: "Parmesan", price: 60 },
-  { name: "Vegan Cheese", price: 65 }
-];
-
-const vegetables = [
-  { name: "Onion", price: 15 },
-  { name: "Tomato", price: 15 },
-  { name: "Capsicum", price: 20 },
-  { name: "Mushroom", price: 25 },
-  { name: "Olives", price: 25 },
-  { name: "Sweet Corn", price: 20 },
-  { name: "Jalapeno", price: 20 },
-  { name: "Pineapple", price: 25 }
-];
-
-const authHeaders = () => ({
-  Authorization: `Bearer ${localStorage.getItem("token")}`
-});
-
-const loadRazorpay = () =>
-  new Promise((resolve) => {
-    if (window.Razorpay) {
-      resolve(true);
-      return;
-    }
-
-    const script = document.createElement("script");
-    script.src = "https://checkout.razorpay.com/v1/checkout.js";
-
-    script.onload = () => resolve(true);
-    script.onerror = () => resolve(false);
-
-    document.body.appendChild(script);
-  });
-
-export default function App() {
-  const [pizzas, setPizzas] = useState([]);
-  const [cart, setCart] = useState([]);
-  const [search, setSearch] = useState("");
-  const [category, setCategory] = useState("All");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-
-  const [showCart, setShowCart] = useState(false);
-  const [showLogin, setShowLogin] = useState(false);
-  const [showBuilder, setShowBuilder] = useState(false);
-
-  // ORDER TRACKING
-  const [showOrders, setShowOrders] = useState(false);
-  const [myOrders, setMyOrders] = useState([]);
-  const [ordersLoading, setOrdersLoading] = useState(false);
-  const [ordersError, setOrdersError] = useState("");
-
-  const [selectedBase, setSelectedBase] = useState(bases[0].name);
-  const [selectedSauce, setSelectedSauce] = useState(sauces[0].name);
-  const [selectedCheese, setSelectedCheese] = useState(cheeses[0].name);
-  const [selectedVegetables, setSelectedVegetables] = useState([]);
-
-  const [authMode, setAuthMode] = useState("login");
-  const [authLoading, setAuthLoading] = useState(false);
-  const [authMessage, setAuthMessage] = useState("");
-  const [authError, setAuthError] = useState("");
-
-  const [name, setName] = useState("");
+export default function Admin() {
+  const [admin, setAdmin] = useState(() => { try { return JSON.parse(localStorage.getItem("adminUser") || "null"); } catch { return null; } });
+  const [token, setToken] = useState(() => localStorage.getItem("adminToken") || "");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
+  const [tab, setTab] = useState("overview");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [pizzas, setPizzas] = useState([]);
+  const [orders, setOrders] = useState([]);
+  const [inventory, setInventory] = useState([]);
+  const [customers, setCustomers] = useState([]);
+  const [coupons, setCoupons] = useState([]);
+  const [admins, setAdmins] = useState([]);
+  const [analytics, setAnalytics] = useState({});
+  const [settings, setSettings] = useState(EMPTY_SETTINGS);
+  const [pizza, setPizza] = useState(EMPTY_PIZZA);
+  const [editingPizza, setEditingPizza] = useState("");
+  const [stock, setStock] = useState(EMPTY_STOCK);
+  const [coupon, setCoupon] = useState(EMPTY_COUPON);
+  const [customerOrders, setCustomerOrders] = useState({});
+  const headers = { Authorization: `Bearer ${token}` };
 
-  const [deliveryAddress, setDeliveryAddress] = useState("");
-  const [checkoutLoading, setCheckoutLoading] = useState(false);
-  const [checkoutMessage, setCheckoutMessage] = useState("");
-  const [checkoutError, setCheckoutError] = useState("");
+  const request = async (fn) => {
+    try { setBusy(true); setError(""); setMessage(""); await fn(); }
+    catch (e) { setError(e.response?.data?.message || e.message || "Request failed"); }
+    finally { setBusy(false); }
+  };
 
-  const [loggedInUser, setLoggedInUser] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem("user")) || null;
-    } catch {
-      return null;
-    }
+  const loadAll = async () => request(async () => {
+    const calls = await Promise.all([
+      API.get("/admin/pizzas", { headers }),
+      API.get("/admin/orders", { headers }),
+      API.get("/admin/inventory", { headers }),
+      API.get("/admin/settings", { headers }),
+      API.get("/admin/customers", { headers }),
+      API.get("/admin/coupons", { headers }),
+      API.get("/admin/analytics", { headers }),
+      API.get("/admin/admins", { headers })
+    ]);
+    setPizzas(calls[0].data); setOrders(calls[1].data); setInventory(calls[2].data);
+    setSettings({ ...EMPTY_SETTINGS, ...calls[3].data, socialLinks: { ...EMPTY_SETTINGS.socialLinks, ...(calls[3].data.socialLinks || {}) } });
+    setCustomers(calls[4].data); setCoupons(calls[5].data); setAnalytics(calls[6].data); setAdmins(calls[7].data);
   });
 
-  // LOAD PIZZAS
-  useEffect(() => {
-    async function loadPizzas() {
-      try {
-        const response = await API.get("/pizzas");
-        setPizzas(response.data.pizzas || []);
-      } catch {
-        setError("Unable to load pizzas. Please try again.");
-      } finally {
-        setLoading(false);
-      }
-    }
+  useEffect(() => { if (token && admin?.role === "admin") loadAll(); }, [token]);
 
-    loadPizzas();
-  }, []);
-
-  // EMAIL VERIFICATION AND PASSWORD RESET LINKS
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const token = params.get("token");
-
-    if (window.location.pathname === "/verify-email" && token) {
-      API.get("/auth/verify-email", { params: { token } })
-        .then((response) => {
-          setShowLogin(true);
-          setAuthMode("login");
-          setAuthMessage(
-            response.data.message ||
-            "Email verified successfully! Please login."
-          );
-          window.history.replaceState({}, "", "/");
-        })
-        .catch((err) => {
-          setShowLogin(true);
-          setAuthError(
-            err.response?.data?.message ||
-            "Email verification failed."
-          );
-        });
-    }
-
-    if (window.location.pathname === "/reset-password" && token) {
-      setShowLogin(true);
-      setAuthMode("reset");
-    }
-  }, []);
-
-  const filteredPizzas = useMemo(() => {
-    return pizzas.filter((pizza) => {
-      const matchesSearch = pizza.name
-        .toLowerCase()
-        .includes(search.toLowerCase());
-
-      const matchesCategory =
-        category === "All" || pizza.category === category;
-
-      return pizza.available && matchesSearch && matchesCategory;
-    });
-  }, [pizzas, search, category]);
-
-  // ADD NORMAL PIZZA
-  const addToCart = (pizza) => {
-    setCart((current) => {
-      const existing = current.find(
-        (item) => item.cartId === pizza._id
-      );
-
-      if (existing) {
-        return current.map((item) =>
-          item.cartId === pizza._id
-            ? { ...item, quantity: item.quantity + 1 }
-            : item
-        );
-      }
-
-      return [
-        ...current,
-        {
-          ...pizza,
-          cartId: pizza._id,
-          unitPrice: pizza.price,
-          quantity: 1,
-          isCustom: false
-        }
-      ];
-    });
-  };
-
-  // CUSTOM PIZZA BUILDER
-  const toggleVegetable = (vegetable) => {
-    setSelectedVegetables((current) =>
-      current.includes(vegetable)
-        ? current.filter((item) => item !== vegetable)
-        : [...current, vegetable]
-    );
-  };
-
-  const customPrice =
-    bases.find((item) => item.name === selectedBase).price +
-    sauces.find((item) => item.name === selectedSauce).price +
-    cheeses.find((item) => item.name === selectedCheese).price +
-    selectedVegetables.reduce((sum, vegetable) => {
-      const item = vegetables.find((v) => v.name === vegetable);
-      return sum + (item ? item.price : 0);
-    }, 0);
-
-  const addCustomPizza = () => {
-    const customId = "custom-" + Date.now();
-
-    const customPizza = {
-      cartId: customId,
-      _id: customId,
-      name: "My Custom Pizza",
-      price: customPrice,
-      unitPrice: customPrice,
-      quantity: 1,
-      isCustom: true,
-      customization: {
-        base: selectedBase,
-        sauce: selectedSauce,
-        cheese: selectedCheese,
-        vegetables: [...selectedVegetables]
-      }
-    };
-
-    setCart((current) => [...current, customPizza]);
-    setShowBuilder(false);
-    setShowCart(true);
-  };
-
-  // CART QUANTITY
-  const changeQuantity = (id, amount) => {
-    setCart((current) =>
-      current
-        .map((item) =>
-          item.cartId === id
-            ? { ...item, quantity: item.quantity + amount }
-            : item
-        )
-        .filter((item) => item.quantity > 0)
-    );
-  };
-
-  const totalItems = cart.reduce(
-    (sum, item) => sum + item.quantity,
-    0
-  );
-
-  const totalPrice = cart.reduce(
-    (sum, item) => sum + item.unitPrice * item.quantity,
-    0
-  );
-
-  // OPEN AUTHENTICATION
-  const openAuth = (mode = "login") => {
-    setAuthMode(mode);
-    setAuthMessage("");
-    setAuthError("");
-    setShowLogin(true);
-  };
-
-  // LOGIN, REGISTER, FORGOT AND RESET PASSWORD
-  const handleAuth = async (e) => {
+  const login = async (e) => {
     e.preventDefault();
-
-    setAuthLoading(true);
-    setAuthError("");
-    setAuthMessage("");
-
-    try {
-      if (authMode === "register") {
-        if (password !== confirmPassword) {
-          throw new Error("Passwords do not match.");
-        }
-
-        const response = await API.post("/auth/register", {
-          name,
-          email,
-          password
-        });
-
-        setAuthMessage(
-          response.data.message ||
-          "Registration successful! Check your email for verification."
-        );
-
-        setAuthMode("login");
-        setPassword("");
-        setConfirmPassword("");
-      } else if (authMode === "login") {
-        const response = await API.post("/auth/login", {
-          email,
-          password
-        });
-
-        localStorage.setItem("token", response.data.token);
-        localStorage.setItem(
-          "user",
-          JSON.stringify(response.data.user)
-        );
-
-        setLoggedInUser(response.data.user);
-        setShowLogin(false);
-        setPassword("");
-        setAuthError("");
-        setAuthMessage("");
-
-        if (cart.length > 0) {
-          setShowCart(true);
-        }
-      } else if (authMode === "forgot") {
-        const response = await API.post("/auth/forgot-password", {
-          email
-        });
-
-        setAuthMessage(
-          response.data.message ||
-          "If your account exists, a password reset email has been sent."
-        );
-      } else if (authMode === "reset") {
-        const token = new URLSearchParams(
-          window.location.search
-        ).get("token");
-
-        if (!token) {
-          throw new Error("Password reset token is missing.");
-        }
-
-        if (password !== confirmPassword) {
-          throw new Error("Passwords do not match.");
-        }
-
-        const response = await API.post(
-          `/auth/reset-password/${token}`,
-          { password }
-        );
-
-        setAuthMessage(
-          response.data.message ||
-          "Password reset successful! Please login."
-        );
-
-        setAuthMode("login");
-        setPassword("");
-        setConfirmPassword("");
-        window.history.replaceState({}, "", "/");
-      }
-    } catch (err) {
-      setAuthError(
-        err.response?.data?.message ||
-        err.message ||
-        "Something went wrong. Please try again."
-      );
-    } finally {
-      setAuthLoading(false);
-    }
+    await request(async () => {
+      const r = await API.post("/auth/admin-login", { email, password });
+      if (r.data.user?.role !== "admin") throw new Error("Administrator access required");
+      localStorage.setItem("adminToken", r.data.token);
+      localStorage.setItem("adminUser", JSON.stringify(r.data.user));
+      setToken(r.data.token); setAdmin(r.data.user); setPassword("");
+      setMessage("Admin login successful");
+    });
   };
-
-  // LOGOUT
   const logout = () => {
-    localStorage.removeItem("token");
-    localStorage.removeItem("user");
-
-    setLoggedInUser(null);
-    setMyOrders([]);
-    setShowOrders(false);
-    setPassword("");
-    setShowCart(false);
-    openAuth("login");
-    setAuthMessage("You have logged out successfully.");
+    localStorage.removeItem("adminToken"); localStorage.removeItem("adminUser");
+    setToken(""); setAdmin(null);
   };
 
-  // LOAD CUSTOMER ORDERS
-  const loadMyOrders = async () => {
-    if (!localStorage.getItem("token")) {
-      openAuth("login");
-      return;
-    }
-
-    setShowOrders(true);
-    setOrdersLoading(true);
-    setOrdersError("");
-
-    try {
-      const response = await API.get("/orders/my-orders", {
-        headers: authHeaders()
-      });
-
-      setMyOrders(response.data.orders || []);
-    } catch (err) {
-      setOrdersError(
-        err.response?.data?.message ||
-        "Unable to load your orders. Please try again."
-      );
-    } finally {
-      setOrdersLoading(false);
-    }
+  const savePizza = (e) => { e.preventDefault(); request(async () => {
+    const data = { ...pizza, price: Number(pizza.price) };
+    if (editingPizza) await API.put(`/admin/pizzas/${editingPizza}`, data, { headers });
+    else await API.post("/admin/pizzas", data, { headers });
+    setPizza(EMPTY_PIZZA); setEditingPizza(""); setMessage("Pizza saved"); await loadAll();
+  }); };
+  const saveStock = (e) => { e.preventDefault(); request(async () => {
+    await API.post("/admin/inventory", { ...stock, quantity: Number(stock.quantity), lowStockThreshold: Number(stock.lowStockThreshold) }, { headers });
+    setStock(EMPTY_STOCK); setMessage("Stock saved"); await loadAll();
+  }); };
+  const saveSettings = (e) => { e.preventDefault(); request(async () => {
+    const r = await API.put("/admin/settings", settings, { headers });
+    setSettings({ ...EMPTY_SETTINGS, ...r.data.settings }); setMessage("Website settings saved");
+  }); };
+  const saveCoupon = (e) => { e.preventDefault(); request(async () => {
+    await API.post("/admin/coupons", { ...coupon, expiresAt: coupon.expiresAt || null }, { headers });
+    setCoupon(EMPTY_COUPON); setMessage("Coupon created"); await loadAll();
+  }); };
+  const updateOrder = (id, orderStatus) => request(async () => {
+    await API.patch(`/admin/orders/${id}/status`, { orderStatus }, { headers }); setMessage("Order status updated"); await loadAll();
+  });
+  const refund = (order) => {
+    if (!window.confirm(`Request a full Razorpay refund of ₹${order.totalAmount}?`)) return;
+    request(async () => { await API.post(`/admin/payments/${order._id}/refund`, { reason: "Admin dashboard refund" }, { headers }); setMessage("Refund request submitted"); await loadAll(); });
   };
+  const customerOrdersFor = (id) => request(async () => {
+    const r = await API.get(`/admin/customers/${id}/orders`, { headers });
+    setCustomerOrders(old => ({ ...old, [id]: r.data }));
+  });
+  const field = { width: "100%", boxSizing: "border-box", padding: 11, margin: "6px 0 13px", border: "1px solid #cbd5e1", borderRadius: 8, background: "#fff", color: "#172033", fontSize: 14 };
+  const button = { border: 0, borderRadius: 8, padding: "10px 14px", background: settings.primaryColor || "#e85d04", color: "#fff", fontWeight: 700, cursor: "pointer", margin: "3px" };
+  const card = { background: "#fff", color: "#172033", border: "1px solid #e5e7eb", borderRadius: 13, padding: 16, marginBottom: 13, boxShadow: "0 3px 12px #1018280a" };
+  const label = { display: "block", color: "#344054", fontWeight: 650, fontSize: 13 };
+  const stats = useMemo(() => [
+    ["Total orders", analytics.allOrders || 0], ["Paid orders", analytics.paidOrders || 0],
+    ["Customers", analytics.customers || 0], ["Pending orders", analytics.pendingOrders || 0],
+    ["Today's sales", `₹${analytics.todayRevenue || 0}`], ["Monthly sales", `₹${analytics.monthRevenue || 0}`],
+    ["Total revenue", `₹${analytics.totalRevenue || 0}`], ["Menu items", pizzas.length]
+  ], [analytics, pizzas.length]);
 
-  // RAZORPAY CHECKOUT
-  const handleCheckout = async () => {
-    setCheckoutError("");
-    setCheckoutMessage("");
+  if (!admin || !token) return <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: 20, background: "#fff4eb", fontFamily: "Arial" }}>
+    <form onSubmit={login} style={{ ...card, width: "min(380px, 100%)", padding: 26 }}>
+      <h1 style={{ textAlign: "center" }}>🍕 PizzaHub</h1><h2 style={{ textAlign: "center" }}>Admin Login</h2>
+      <label style={label}>Email</label><input style={field} type="email" value={email} onChange={e => setEmail(e.target.value)} required />
+      <label style={label}>Password</label><input style={field} type="password" value={password} onChange={e => setPassword(e.target.value)} required />
+      {error && <p style={{ color: "#b42318" }}>{error}</p>}
+      <button style={{ ...button, width: "100%" }} disabled={busy}>{busy ? "Please wait…" : "Login as Admin"}</button>
+      <p style={{ textAlign: "center" }}><a href="/">Back to customer website</a></p>
+    </form>
+  </div>;
 
-    if (!loggedInUser || !localStorage.getItem("token")) {
-      setShowCart(false);
-      openAuth("login");
-      setAuthMessage("Please login before placing your order.");
-      return;
-    }
+  return <div style={{ minHeight: "100vh", background: "#f3f5f9", color: "#172033", fontFamily: "Arial,sans-serif" }}>
+    <header style={{ background: settings.secondaryColor || "#242424", color: "#fff", padding: "15px 20px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+      <div><h2 style={{ margin: 0 }}>{settings.siteName || "PizzaHub"} Admin</h2><small>Business control centre · {admin.name}</small></div>
+      <div><button style={button} onClick={loadAll}>↻ Refresh</button><button style={{ ...button, background: "#555" }} onClick={logout}>Logout</button></div>
+    </header>
+    <div style={{ display: "flex", minHeight: "calc(100vh - 65px)" }}>
+      <aside style={{ width: 205, flexShrink: 0, background: "#202735", padding: "14px 9px", display: "flex", flexDirection: "column", gap: 5 }}>
+        {tabs.map(([key, title]) => <button key={key} onClick={() => setTab(key)} style={{ textAlign: "left", border: 0, borderRadius: 8, padding: "11px 10px", color: "#fff", background: tab === key ? (settings.primaryColor || "#e85d04") : "transparent", cursor: "pointer" }}>{title}</button>)}
+      </aside>
+      <main style={{ padding: 20, width: "100%", maxWidth: 1250, margin: "0 auto", minWidth: 0 }}>
+        {message && <div style={{ ...card, borderLeft: "4px solid #159455", color: "#087443" }}>{message}</div>}
+        {error && <div style={{ ...card, borderLeft: "4px solid #c62828", color: "#b42318" }}>{error}</div>}
+        {busy && <p>Working…</p>}
 
-    if (!deliveryAddress.trim()) {
-      setCheckoutError("Please enter your delivery address.");
-      return;
-    }
+        {tab === "overview" && <><h1>Business overview</h1><div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(145px,1fr))", gap: 12 }}>{stats.map(([name, value]) => <div key={name} style={card}><small>{name}</small><h2 style={{ margin: "9px 0 0" }}>{value}</h2></div>)}</div><section style={card}><h3>Top-selling items</h3>{(analytics.topItems || []).length ? analytics.topItems.map(x => <p key={x.name}>{x.name} — {x.quantity} sold</p>) : <p>No paid sales yet.</p>}</section><p>Use the navigation to manage the website, menu, orders, stock, customers and promotions.</p></>}
 
-    if (cart.length === 0) {
-      setCheckoutError("Your cart is empty.");
-      return;
-    }
+        {tab === "settings" && <section style={card}><h2>Website settings & branding</h2><form onSubmit={saveSettings}>
+          {["siteName","tagline","logoUrl","faviconUrl","primaryColor","secondaryColor","heroTitle","heroSubtitle","heroImage","contactEmail","contactPhone","address"].map(k => <label key={k} style={label}>{k.replace(/([A-Z])/g," $1")}<input style={field} value={settings[k] || ""} onChange={e => setSettings({ ...settings, [k]: e.target.value })} /></label>)}
+          <label style={label}>About website<textarea style={field} rows="4" value={settings.aboutText || ""} onChange={e => setSettings({ ...settings, aboutText: e.target.value })} /></label>
+          <h3>Social links</h3>{["instagram","facebook","youtube"].map(k => <label key={k} style={label}>{k}<input style={field} value={settings.socialLinks?.[k] || ""} onChange={e => setSettings({ ...settings, socialLinks: { ...settings.socialLinks, [k]: e.target.value } })} /></label>)}
+          <label><input type="checkbox" checked={!!settings.maintenanceMode} onChange={e => setSettings({ ...settings, maintenanceMode: e.target.checked })} /> Enable maintenance mode (setting is saved; customer-side maintenance screen must be connected separately)</label><p><button style={button}>Save website settings</button></p>
+        </form></section>}
 
-    setCheckoutLoading(true);
+        {tab === "menu" && <><section style={card}><h2>{editingPizza ? "Edit pizza" : "Add pizza"}</h2><form onSubmit={savePizza}>
+          <label style={label}>Name<input style={field} value={pizza.name} onChange={e => setPizza({ ...pizza, name: e.target.value })} required /></label>
+          <label style={label}>Description<textarea style={field} value={pizza.description} onChange={e => setPizza({ ...pizza, description: e.target.value })} /></label>
+          <label style={label}>Image URL<input style={field} type="url" value={pizza.image} onChange={e => setPizza({ ...pizza, image: e.target.value })} /></label>
+          <label style={label}>Price (₹)<input style={field} type="number" min="0" step="0.01" value={pizza.price} onChange={e => setPizza({ ...pizza, price: e.target.value })} required /></label>
+          <label style={label}>Category<select style={field} value={pizza.category} onChange={e => setPizza({ ...pizza, category: e.target.value })}><option>Vegetarian</option><option>Non-Vegetarian</option></select></label>
+          <label><input type="checkbox" checked={pizza.available} onChange={e => setPizza({ ...pizza, available: e.target.checked })} /> Available to customers</label><p><button style={button}>{editingPizza ? "Save changes" : "Add pizza"}</button>{editingPizza && <button type="button" style={{ ...button, background: "#555" }} onClick={() => { setEditingPizza(""); setPizza(EMPTY_PIZZA); }}>Cancel</button>}</p>
+        </form></section><h2>Menu ({pizzas.length})</h2>{pizzas.map(p => <div key={p._id} style={card}><b>{p.name}</b> · ₹{p.price} · {p.category} · {p.available ? "Available" : "Hidden"}<p>{p.description}</p><button style={button} onClick={() => { setPizza({ name:p.name, description:p.description || "", image:p.image || "", price:p.price, category:p.category, available:p.available }); setEditingPizza(p._id); }}>Edit</button><button style={{ ...button, background:"#b42318" }} onClick={() => request(async () => { await API.delete(`/admin/pizzas/${p._id}`, { headers }); await loadAll(); })}>Hide from menu</button></div>)}</>}
 
-    try {
-      const scriptLoaded = await loadRazorpay();
+        {tab === "orders" && <><h2>Orders ({orders.length})</h2>{orders.map(o => <div key={o._id} style={card}><b>#{o._id.slice(-8)}</b> · {new Date(o.createdAt).toLocaleString()}<p>Customer: {o.user?.name || "Unknown"} · {o.user?.email || ""}</p><p>Total: ₹{o.totalAmount} · Payment: <b>{o.paymentStatus}</b></p><p>Delivery: {o.deliveryAddress}</p>{o.items.map((it,i) => <p key={it._id || i}>{it.name} × {it.quantity} {it.customization?.base ? `(${it.customization.base}, ${it.customization.sauce}, ${it.customization.cheese})` : ""}</p>)}<label style={label}>Delivery status<select style={field} value={o.orderStatus} onChange={e => updateOrder(o._id,e.target.value)}>{["Order Received","In Kitchen","Sent to Delivery","Delivered","Cancelled"].map(s => <option key={s}>{s}</option>)}</select></label>{o.paymentStatus === "paid" && <button style={{ ...button, background:"#b42318" }} onClick={() => refund(o)}>Request full refund</button>}</div>)}</>}
 
-      if (!scriptLoaded) {
-        throw new Error(
-          "Unable to load Razorpay. Please check your internet connection."
-        );
-      }
+        {tab === "inventory" && <><section style={card}><h2>Add / update stock</h2><form onSubmit={saveStock}><label style={label}>Ingredient name<input style={field} value={stock.name} onChange={e => setStock({ ...stock, name:e.target.value })} required /></label><label style={label}>Category<select style={field} value={stock.category} onChange={e => setStock({ ...stock, category:e.target.value })}>{["base","sauce","cheese","vegetable"].map(c => <option key={c}>{c}</option>)}</select></label><label style={label}>Quantity<input style={field} type="number" min="0" value={stock.quantity} onChange={e => setStock({ ...stock, quantity:e.target.value })} required /></label><label style={label}>Unit<input style={field} value={stock.unit} onChange={e => setStock({ ...stock, unit:e.target.value })} /></label><label style={label}>Low-stock threshold<input style={field} type="number" min="0" value={stock.lowStockThreshold} onChange={e => setStock({ ...stock, lowStockThreshold:e.target.value })} /></label><button style={button}>Save stock</button></form></section><h2>Current inventory ({inventory.length})</h2>{inventory.map(i => <div key={i._id} style={card}><b>{i.name}</b> · {i.category}<p>{i.quantity} {i.unit} · Alert at {i.lowStockThreshold}</p><b style={{ color:i.quantity <= i.lowStockThreshold ? "#b42318" : "#087443" }}>{i.quantity <= i.lowStockThreshold ? "LOW STOCK" : "Stock available"}</b><p><button style={button} onClick={() => setStock({ name:i.name, category:i.category, quantity:i.quantity, unit:i.unit, lowStockThreshold:i.lowStockThreshold })}>Edit quantity</button><button style={{ ...button, background:"#b42318" }} onClick={() => request(async () => { await API.delete(`/admin/inventory/${i._id}`, { headers }); await loadAll(); })}>Delete</button></p></div>)}</>}
 
-      // CREATE ORDER IN BACKEND
-      const orderItems = cart.map((item) => ({
-        pizzaId: item.isCustom ? undefined : item._id,
-        isCustom: item.isCustom === true,
-        quantity: item.quantity,
-        customization: item.isCustom
-          ? item.customization
-          : undefined
-      }));
+        {tab === "customers" && <><h2>Customers ({customers.length})</h2>{customers.map(c => <div key={c._id} style={card}><b>{c.name}</b><p>{c.email} · {c.isVerified ? "Verified" : "Not verified"} · {c.isBlocked ? "Blocked" : "Active"}</p><button style={button} onClick={() => request(async () => { await API.patch(`/admin/customers/${c._id}/status`, { isBlocked:!c.isBlocked }, { headers }); await loadAll(); })}>{c.isBlocked ? "Unblock" : "Block"} customer</button><button style={{ ...button, background:"#475467" }} onClick={() => customerOrdersFor(c._id)}>View order history</button><button style={{ ...button, background:"#344054" }} onClick={() => { if (!window.confirm(`Promote ${c.email} to administrator?`)) return; request(async () => { await API.patch(`/admin/admins/${c._id}/role`, { role:"admin" }, { headers }); await loadAll(); }); }}>Promote to admin</button>{customerOrders[c._id] && <div><b>Order history</b>{customerOrders[c._id].map(o => <p key={o._id}>#{o._id.slice(-8)} · ₹{o.totalAmount} · {o.paymentStatus} · {o.orderStatus}</p>)}</div>}</div>)}</>}
 
-      const orderResponse = await API.post(
-        "/orders",
-        {
-          items: orderItems,
-          deliveryAddress: deliveryAddress.trim()
-        },
-        { headers: authHeaders() }
-      );
+        {tab === "coupons" && <><section style={card}><h2>Create coupon</h2><form onSubmit={saveCoupon}><label style={label}>Code<input style={field} value={coupon.code} onChange={e => setCoupon({ ...coupon, code:e.target.value.toUpperCase() })} required /></label><label style={label}>Description<input style={field} value={coupon.description} onChange={e => setCoupon({ ...coupon, description:e.target.value })} /></label><label style={label}>Discount type<select style={field} value={coupon.discountType} onChange={e => setCoupon({ ...coupon, discountType:e.target.value })}><option value="percentage">Percentage</option><option value="fixed">Fixed rupees</option></select></label>{["discountValue","minimumOrder","maxDiscount","usageLimit"].map(k => <label key={k} style={label}>{k}<input style={field} type="number" min="0" value={coupon[k]} onChange={e => setCoupon({ ...coupon, [k]:e.target.value })} /></label>)}<label style={label}>Expiry date<input style={field} type="date" value={coupon.expiresAt} onChange={e => setCoupon({ ...coupon, expiresAt:e.target.value })} /></label><button style={button}>Create coupon</button></form></section><h2>Coupons</h2>{coupons.map(c => <div key={c._id} style={card}><b>{c.code}</b> · {c.discountType === "percentage" ? `${c.discountValue}%` : `₹${c.discountValue}`} · Used {c.usedCount}/{c.usageLimit || "∞"}<p>{c.description} · {c.active ? "Active" : "Inactive"}</p><button style={button} onClick={() => request(async () => { await API.put(`/admin/coupons/${c._id}`, { active:!c.active }, { headers }); await loadAll(); })}>{c.active ? "Disable" : "Enable"}</button><button style={{ ...button, background:"#b42318" }} onClick={() => request(async () => { await API.delete(`/admin/coupons/${c._id}`, { headers }); await loadAll(); })}>Delete</button></div>)}</>}
 
-      const savedOrder = orderResponse.data.order;
+        {tab === "payments" && <><h2>Payment records</h2>{orders.map(o => <div key={o._id} style={card}><b>Order #{o._id.slice(-8)}</b><p>Amount ₹{o.totalAmount} · Status {o.paymentStatus}</p><p>Razorpay payment ID: {o.paymentId || "—"}</p><p>Razorpay order ID: {o.razorpayOrderId || "—"}</p>{o.paymentStatus === "paid" && <button style={{ ...button, background:"#b42318" }} onClick={() => refund(o)}>Request full refund</button>}</div>)}</>}
 
-      if (!savedOrder?._id) {
-        throw new Error("Unable to create your order.");
-      }
+        {tab === "analytics" && <><h2>Sales analytics</h2><div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(160px,1fr))", gap:10 }}>{stats.slice(0,7).map(([k,v]) => <div key={k} style={card}><small>{k}</small><h2>{v}</h2></div>)}</div><section style={card}><h3>Popular items</h3>{(analytics.topItems || []).map(i => <p key={i.name}>{i.name}: {i.quantity} sold</p>)}</section></>}
 
-      // CREATE RAZORPAY PAYMENT ORDER
-      const paymentResponse = await API.post(
-        "/payments/create-order",
-        { orderId: savedOrder._id },
-        { headers: authHeaders() }
-      );
-
-      const paymentData = paymentResponse.data;
-
-      if (!paymentData.key || !paymentData.id) {
-        throw new Error("Invalid Razorpay payment details.");
-      }
-
-      // OPEN RAZORPAY CHECKOUT
-      const options = {
-        key: paymentData.key,
-        amount: paymentData.amount,
-        currency: paymentData.currency,
-        name: "PizzaHub",
-        description: "Pizza Delivery Payment",
-        order_id: paymentData.id,
-
-        prefill: {
-          name: loggedInUser.name || "",
-          email: loggedInUser.email || ""
-        },
-
-        theme: {
-          color: "#e85d04"
-        },
-
-        handler: async function (response) {
-          try {
-            setCheckoutMessage("Verifying your payment...");
-
-            const verifyResponse = await API.post(
-              "/payments/verify",
-              {
-                orderId: savedOrder._id,
-                razorpay_order_id: response.razorpay_order_id,
-                razorpay_payment_id: response.razorpay_payment_id,
-                razorpay_signature: response.razorpay_signature
-              },
-              { headers: authHeaders() }
-            );
-
-            if (
-              !verifyResponse.data.success &&
-              verifyResponse.data.order?.paymentStatus !== "paid"
-            ) {
-              throw new Error("Payment verification failed.");
-            }
-
-            setCart([]);
-            setDeliveryAddress("");
-            setShowCart(false);
-
-            setCheckoutMessage(
-              `Payment successful! Your order ${savedOrder._id} is confirmed.`
-            );
-
-            setCheckoutError("");
-
-            alert(
-              "Payment successful! Your pizza order has been confirmed."
-            );
-
-            // Refresh order history if it is open
-            if (showOrders) {
-              loadMyOrders();
-            }
-          } catch (err) {
-            setCheckoutError(
-              err.response?.data?.message ||
-              err.message ||
-              "Payment verification failed. Please contact support with your payment ID."
-            );
-          } finally {
-            setCheckoutLoading(false);
-          }
-        },
-
-        modal: {
-          ondismiss: function () {
-            setCheckoutLoading(false);
-            setCheckoutMessage("");
-            setCheckoutError(
-              "Payment was cancelled. Your order is still pending."
-            );
-          }
-        }
-      };
-
-      const razorpayInstance = new window.Razorpay(options);
-
-      razorpayInstance.on("payment.failed", function (response) {
-        setCheckoutLoading(false);
-
-        setCheckoutError(
-          response.error?.description ||
-          "Payment failed. Please try again."
-        );
-      });
-
-      razorpayInstance.open();
-    } catch (err) {
-      setCheckoutError(
-        err.response?.data?.message ||
-        err.message ||
-        "Unable to start checkout. Please try again."
-      );
-
-      setCheckoutLoading(false);
-    }
-  };
-
-  if (window.location.pathname.startsWith("/admin")) {
-    return <Admin />;
-  }
-
-  return (
-    <div className="app">
-      {/* NAVIGATION */}
-      <header className="navbar">
-        <a className="brand" href="#home">
-          🍕 Pizza<span>Hub</span>
-        </a>
-
-        <nav>
-          <a href="#home">Home</a>
-          <a href="#menu">Our Menu</a>
-          <a href="#about">About</a>
-        </nav>
-
-        <div>
-          {loggedInUser ? (
-            <>
-              <span>Hi, {loggedInUser.name}</span>
-
-              <button
-                className="login-button"
-                onClick={loadMyOrders}
-              >
-                My Orders
-              </button>
-
-              <button className="login-button" onClick={logout}>
-                Logout
-              </button>
-            </>
-          ) : (
-            <button
-              className="login-button"
-              onClick={() => openAuth("login")}
-            >
-              Login / Register
-            </button>
-          )}
-
-          <button
-            className="login-button"
-            onClick={() => setShowCart(true)}
-          >
-            🛒 Cart ({totalItems})
-          </button>
-        </div>
-      </header>
-
-      <main>
-        {/* HERO */}
-        <section className="hero" id="home">
-          <div className="hero-content">
-            <p className="eyebrow">
-              FRESHLY BAKED • ALWAYS DELICIOUS
-            </p>
-
-            <h1>
-              Happiness is
-              <br />
-              <span>a slice of pizza.</span>
-            </h1>
-
-            <p className="hero-description">
-              Discover delicious pizzas, choose your favourite
-              and enjoy every bite.
-            </p>
-
-            <a className="primary-button" href="#menu">
-              Order Now →
-            </a>
-          </div>
-
-          <div className="hero-pizza">🍕</div>
-        </section>
-
-        {/* MENU */}
-        <section className="menu-section" id="menu">
-          <div className="section-heading">
-            <p className="eyebrow">MADE WITH LOVE</p>
-            <h2>Our Delicious Menu</h2>
-            <p>Fresh flavours, delivered to your door.</p>
-          </div>
-
-          <input
-            type="search"
-            placeholder="Search your favourite pizza..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-
-          <div className="category-filters">
-            {["All", "Vegetarian", "Non-Vegetarian"].map((item) => (
-              <button
-                key={item}
-                className={category === item ? "active" : ""}
-                onClick={() => setCategory(item)}
-              >
-                {item}
-              </button>
-            ))}
-          </div>
-
-          {loading && <p>Loading delicious pizzas...</p>}
-          {error && <p>{error}</p>}
-
-          {!loading && !error && filteredPizzas.length === 0 && (
-            <p>No pizzas found. Try another search.</p>
-          )}
-
-          <div className="pizza-grid">
-            {filteredPizzas.map((pizza) => (
-              <article className="pizza-card" key={pizza._id}>
-                <span className="pizza-tag">{pizza.category}</span>
-
-                <div className="pizza-image">🍕</div>
-
-                <h3>{pizza.name}</h3>
-                <p>{pizza.description}</p>
-
-                <div className="pizza-card-bottom">
-                  <strong>₹{pizza.price}</strong>
-
-                  <button onClick={() => addToCart(pizza)}>
-                    Add +
-                  </button>
-                </div>
-              </article>
-            ))}
-          </div>
-        </section>
-
-        {/* CUSTOM PIZZA SECTION */}
-        <section className="custom-section" id="about">
-          <div>
-            <p className="eyebrow">YOUR PIZZA, YOUR RULES</p>
-
-            <h2>Create Your Own Pizza</h2>
-
-            <p>
-              Choose your base, sauce, cheese and vegetables.
-              Build a pizza that is completely yours.
-            </p>
-          </div>
-
-          <button onClick={() => setShowBuilder(true)}>
-            Start Building →
-          </button>
-        </section>
+        {tab === "admins" && <><h2>Administrator accounts</h2><p>Existing administrators are listed below. Only existing verified accounts can be promoted or demoted. You cannot change your own role.</p>{admins.map(a => <div key={a._id} style={card}><b>{a.name}</b><p>{a.email} · {a.isVerified ? "Verified" : "Not verified"}</p><button style={{ ...button, background:"#b42318" }} onClick={() => { if (!window.confirm(`Remove administrator access from ${a.email}?`)) return; request(async () => { await API.patch(`/admin/admins/${a._id}/role`, { role:"user" }, { headers }); await loadAll(); }); }}>Remove admin access</button></div>)}</>}
       </main>
-
-      {/* FOOTER */}
-      <footer>
-        <p>🍕 PizzaHub — Made for pizza lovers.</p>
-        <p>Pizza Delivery Full-Stack Application</p>
-      </footer>
-
-      {/* CUSTOMER ORDER HISTORY AND TRACKING */}
-      {showOrders && (
-        <div className="modal-backdrop">
-          <div
-            className="modal"
-            style={{
-              maxWidth: "650px",
-              maxHeight: "90vh",
-              overflowY: "auto"
-            }}
-          >
-            <button
-              className="close-button"
-              onClick={() => setShowOrders(false)}
-            >
-              ✕
-            </button>
-
-            <h2>📦 My Orders</h2>
-
-            <p>View your orders and delivery progress.</p>
-
-            {ordersLoading && (
-              <p>Loading your orders...</p>
-            )}
-
-            {ordersError && (
-              <p style={{ color: "red" }}>
-                {ordersError}
-              </p>
-            )}
-
-            {!ordersLoading &&
-              !ordersError &&
-              myOrders.length === 0 && (
-                <p>You haven't placed any orders yet.</p>
-              )}
-
-            {!ordersLoading &&
-              myOrders.map((order) => {
-                const stages = [
-                  "Order Received",
-                  "In Kitchen",
-                  "Sent to Delivery",
-                  "Delivered"
-                ];
-
-                const currentStage = stages.indexOf(
-                  order.orderStatus
-                );
-
-                return (
-                  <div
-                    key={order._id}
-                    style={{
-                      border: "1px solid #ddd",
-                      borderRadius: "12px",
-                      padding: "15px",
-                      marginTop: "15px"
-                    }}
-                  >
-                    <h3>
-                      Order #{order._id.slice(-8)}
-                    </h3>
-
-                    <p>
-                      <strong>Date:</strong>{" "}
-                      {new Date(
-                        order.createdAt
-                      ).toLocaleString()}
-                    </p>
-
-                    <p>
-                      <strong>Items:</strong>
-                    </p>
-
-                    {order.items.map((item) => (
-                      <p key={item._id}>
-                        🍕 {item.name} × {item.quantity}
-                        {" — "}₹{item.price * item.quantity}
-                      </p>
-                    ))}
-
-                    <h3>
-                      Total: ₹{order.totalAmount}
-                    </h3>
-
-                    <p>
-                      <strong>Payment:</strong>{" "}
-                      <span
-                        style={{
-                          color:
-                            order.paymentStatus === "paid"
-                              ? "green"
-                              : order.paymentStatus === "pending"
-                                ? "#d97706"
-                                : "red",
-                          fontWeight: "bold"
-                        }}
-                      >
-                        {order.paymentStatus.toUpperCase()}
-                      </span>
-                    </p>
-
-                    <p>
-                      <strong>Order status:</strong>{" "}
-                      {order.orderStatus}
-                    </p>
-
-                    <p>
-                      <strong>Delivery address:</strong>{" "}
-                      {order.deliveryAddress}
-                    </p>
-
-                    <hr />
-
-                    <h3>Delivery Tracking</h3>
-
-                    {order.orderStatus === "Cancelled" ? (
-                      <p style={{ color: "red" }}>
-                        ❌ This order has been cancelled.
-                      </p>
-                    ) : (
-                      <div>
-                        {stages.map((stage, index) => {
-                          const completed =
-                            currentStage >= index &&
-                            currentStage !== -1;
-
-                          return (
-                            <div
-                              key={stage}
-                              style={{
-                                display: "flex",
-                                alignItems: "center",
-                                gap: "10px",
-                                margin: "12px 0",
-                                color: completed
-                                  ? "green"
-                                  : "#999"
-                              }}
-                            >
-                              <span style={{ fontSize: "20px" }}>
-                                {completed ? "✅" : "⭕"}
-                              </span>
-
-                              <strong>{stage}</strong>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-
-            <button
-              className="primary-button"
-              style={{
-                width: "100%",
-                marginTop: "20px"
-              }}
-              onClick={loadMyOrders}
-              disabled={ordersLoading}
-            >
-              {ordersLoading ? "Refreshing..." : "Refresh Orders"}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* CUSTOM PIZZA BUILDER */}
-      {showBuilder && (
-        <div className="modal-backdrop">
-          <div
-            className="modal"
-            style={{
-              maxWidth: "650px",
-              maxHeight: "90vh",
-              overflowY: "auto"
-            }}
-          >
-            <button
-              className="close-button"
-              onClick={() => setShowBuilder(false)}
-            >
-              ✕
-            </button>
-
-            <h2>🍕 Build Your Own Pizza</h2>
-
-            <p>Choose your favourite ingredients.</p>
-
-            <h3>1. Choose your base</h3>
-
-            {bases.map((item) => (
-              <label
-                key={item.name}
-                style={{
-                  display: "block",
-                  margin: "10px 0"
-                }}
-              >
-                <input
-                  type="radio"
-                  name="base"
-                  checked={selectedBase === item.name}
-                  onChange={() => setSelectedBase(item.name)}
-                />
-                {" "}{item.name} — ₹{item.price}
-              </label>
-            ))}
-
-            <hr />
-
-            <h3>2. Choose your sauce</h3>
-
-            {sauces.map((item) => (
-              <label
-                key={item.name}
-                style={{
-                  display: "block",
-                  margin: "10px 0"
-                }}
-              >
-                <input
-                  type="radio"
-                  name="sauce"
-                  checked={selectedSauce === item.name}
-                  onChange={() => setSelectedSauce(item.name)}
-                />
-                {" "}{item.name} — ₹{item.price}
-              </label>
-            ))}
-
-            <hr />
-
-            <h3>3. Choose your cheese</h3>
-
-            {cheeses.map((item) => (
-              <label
-                key={item.name}
-                style={{
-                  display: "block",
-                  margin: "10px 0"
-                }}
-              >
-                <input
-                  type="radio"
-                  name="cheese"
-                  checked={selectedCheese === item.name}
-                  onChange={() => setSelectedCheese(item.name)}
-                />
-                {" "}{item.name} — ₹{item.price}
-              </label>
-            ))}
-
-            <hr />
-
-            <h3>4. Select your vegetables</h3>
-
-            <p>You can select multiple vegetables.</p>
-
-            {vegetables.map((item) => (
-              <label
-                key={item.name}
-                style={{
-                  display: "block",
-                  margin: "10px 0"
-                }}
-              >
-                <input
-                  type="checkbox"
-                  checked={selectedVegetables.includes(item.name)}
-                  onChange={() => toggleVegetable(item.name)}
-                />
-                {" "}{item.name} — ₹{item.price}
-              </label>
-            ))}
-
-            <hr />
-
-            <div
-              style={{
-                background: "#fff3e8",
-                padding: "15px",
-                borderRadius: "10px"
-              }}
-            >
-              <h3>Your Pizza Summary</h3>
-
-              <p>Base: {selectedBase}</p>
-              <p>Sauce: {selectedSauce}</p>
-              <p>Cheese: {selectedCheese}</p>
-
-              <p>
-                Vegetables:{" "}
-                {selectedVegetables.length
-                  ? selectedVegetables.join(", ")
-                  : "None selected"}
-              </p>
-
-              <h2>Total: ₹{customPrice}</h2>
-            </div>
-
-            <button
-              className="primary-button"
-              style={{
-                marginTop: "15px",
-                width: "100%"
-              }}
-              onClick={addCustomPizza}
-            >
-              Add Custom Pizza to Cart — ₹{customPrice}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* SHOPPING CART AND CHECKOUT */}
-      {showCart && (
-        <div className="modal-backdrop">
-          <div
-            className="modal"
-            style={{
-              maxWidth: "600px",
-              maxHeight: "90vh",
-              overflowY: "auto"
-            }}
-          >
-            <button
-              className="close-button"
-              onClick={() => setShowCart(false)}
-            >
-              ✕
-            </button>
-
-            <h2>Your Shopping Cart 🛒</h2>
-
-            {cart.length === 0 && (
-              <p>Your cart is empty.</p>
-            )}
-
-            {cart.map((item) => (
-              <div
-                key={item.cartId}
-                style={{
-                  marginBottom: "15px",
-                  paddingBottom: "12px",
-                  borderBottom: "1px solid #ddd"
-                }}
-              >
-                <h3>{item.name}</h3>
-
-                <p>
-                  ₹{item.unitPrice} × {item.quantity}
-                </p>
-
-                {item.isCustom && (
-                  <div>
-                    <p>Base: {item.customization.base}</p>
-                    <p>Sauce: {item.customization.sauce}</p>
-                    <p>Cheese: {item.customization.cheese}</p>
-
-                    <p>
-                      Vegetables:{" "}
-                      {item.customization.vegetables.join(", ") || "None"}
-                    </p>
-                  </div>
-                )}
-
-                <button
-                  onClick={() =>
-                    changeQuantity(item.cartId, -1)
-                  }
-                >
-                  −
-                </button>
-
-                <strong> {item.quantity} </strong>
-
-                <button
-                  onClick={() =>
-                    changeQuantity(item.cartId, 1)
-                  }
-                >
-                  +
-                </button>
-              </div>
-            ))}
-
-            <h3>Total: ₹{totalPrice}</h3>
-
-            {cart.length > 0 && (
-              <>
-                <label
-                  htmlFor="delivery-address"
-                  style={{
-                    display: "block",
-                    margin: "15px 0 8px"
-                  }}
-                >
-                  Delivery Address
-                </label>
-
-                <textarea
-                  id="delivery-address"
-                  placeholder="Enter your complete delivery address..."
-                  value={deliveryAddress}
-                  onChange={(e) =>
-                    setDeliveryAddress(e.target.value)
-                  }
-                  rows={3}
-                  maxLength={500}
-                  style={{
-                    width: "100%",
-                    padding: "12px",
-                    borderRadius: "8px",
-                    boxSizing: "border-box"
-                  }}
-                />
-
-                {!loggedInUser && (
-                  <p>
-                    Please login before placing your order.
-                  </p>
-                )}
-
-                {checkoutError && (
-                  <p style={{ color: "red" }}>
-                    {checkoutError}
-                  </p>
-                )}
-
-                {checkoutMessage && (
-                  <p style={{ color: "green" }}>
-                    {checkoutMessage}
-                  </p>
-                )}
-
-                <button
-                  className="primary-button"
-                  style={{
-                    width: "100%",
-                    marginTop: "15px"
-                  }}
-                  disabled={checkoutLoading}
-                  onClick={handleCheckout}
-                >
-                  {checkoutLoading
-                    ? "Processing..."
-                    : `Proceed to Payment — ₹${totalPrice}`}
-                </button>
-
-                <p
-                  style={{
-                    fontSize: "12px",
-                    marginTop: "10px"
-                  }}
-                >
-                  Secure payment through Razorpay Test Mode.
-                  No real money is charged in test mode.
-                </p>
-              </>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* LOGIN AND REGISTRATION */}
-      {showLogin && (
-        <div className="modal-backdrop">
-          <div className="modal">
-            <button
-              className="close-button"
-              onClick={() => setShowLogin(false)}
-            >
-              ✕
-            </button>
-
-            <h2>
-              {authMode === "register" && "Create Your Account"}
-              {authMode === "login" && "Welcome to PizzaHub!"}
-              {authMode === "forgot" && "Forgot Password?"}
-              {authMode === "reset" && "Create New Password"}
-            </h2>
-
-            {authMessage && (
-              <p style={{ color: "green" }}>
-                {authMessage}
-              </p>
-            )}
-
-            {authError && (
-              <p style={{ color: "red" }}>
-                {authError}
-              </p>
-            )}
-
-            <form onSubmit={handleAuth}>
-              {authMode === "register" && (
-                <input
-                  type="text"
-                  placeholder="Your full name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  required
-                />
-              )}
-
-              {authMode !== "reset" && (
-                <input
-                  type="email"
-                  placeholder="Email address"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                />
-              )}
-
-              {(authMode === "login" ||
-                authMode === "register" ||
-                authMode === "reset") && (
-                <input
-                  type="password"
-                  placeholder={
-                    authMode === "reset"
-                      ? "New password"
-                      : "Password"
-                  }
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  minLength={8}
-                  required
-                />
-              )}
-
-              {(authMode === "register" ||
-                authMode === "reset") && (
-                <input
-                  type="password"
-                  placeholder="Confirm password"
-                  value={confirmPassword}
-                  onChange={(e) =>
-                    setConfirmPassword(e.target.value)
-                  }
-                  minLength={8}
-                  required
-                />
-              )}
-
-              <button
-                type="submit"
-                className="primary-button"
-                disabled={authLoading}
-              >
-                {authLoading
-                  ? "Please wait..."
-                  : authMode === "register"
-                    ? "Create Account"
-                    : authMode === "forgot"
-                      ? "Send Reset Link"
-                      : authMode === "reset"
-                        ? "Reset Password"
-                        : "Login"}
-              </button>
-            </form>
-
-            {authMode === "login" && (
-              <>
-                <p>
-                  Don't have an account?{" "}
-                  <button
-                    onClick={() => openAuth("register")}
-                  >
-                    Register
-                  </button>
-                </p>
-
-                <button
-                  onClick={() => openAuth("forgot")}
-                >
-                  Forgot Password?
-                </button>
-              </>
-            )}
-
-            {authMode === "register" && (
-              <p>
-                Already have an account?{" "}
-                <button
-                  onClick={() => openAuth("login")}
-                >
-                  Login
-                </button>
-              </p>
-            )}
-
-            {(authMode === "forgot" ||
-              authMode === "reset") && (
-              <p>
-                <button
-                  onClick={() => openAuth("login")}
-                >
-                  Back to Login
-                </button>
-              </p>
-            )}
-          </div>
-        </div>
-      )}
     </div>
-  );
+    <style>{`@media(max-width:700px){main{padding:12px!important} aside{width:125px!important} aside button{font-size:11px;padding:9px 5px!important} }`}</style>
+  </div>;
 }
