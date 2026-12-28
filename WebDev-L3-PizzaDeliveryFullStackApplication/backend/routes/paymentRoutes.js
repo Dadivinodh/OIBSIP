@@ -6,6 +6,7 @@ const crypto = require("crypto");
 
 const { protect } = require("../middleware/auth");
 const Order = require("../models/Order");
+const Inventory = require("../models/Inventory");
 
 const razorpay =
   process.env.RAZORPAY_KEY_ID &&
@@ -48,6 +49,32 @@ router.post("/create-order", protect, async (req, res) => {
       return res.status(400).json({
         message: "This order cannot be paid."
       });
+    }
+
+    // Check configured custom-pizza stock before opening checkout.
+    const requiredStock = new Map();
+    for (const item of order.items) {
+      if (!item.customization || !item.customization.base) continue;
+      const selected = [
+        { name: item.customization.base, category: "base" },
+        { name: item.customization.sauce, category: "sauce" },
+        { name: item.customization.cheese, category: "cheese" },
+        ...(item.customization.vegetables || []).map(name => ({ name, category: "vegetable" }))
+      ];
+      for (const ingredient of selected) {
+        const key = `${ingredient.category}:${ingredient.name}`;
+        requiredStock.set(key, (requiredStock.get(key) || 0) + item.quantity);
+      }
+    }
+    for (const [key, needed] of requiredStock) {
+      const [category, ...nameParts] = key.split(":");
+      const name = nameParts.join(":");
+      const stock = await Inventory.findOne({ name, category });
+      if (stock && stock.quantity < needed) {
+        return res.status(409).json({
+          message: `Insufficient stock for ${name}. Please contact the store or adjust your custom pizza.`
+        });
+      }
     }
 
     // Reuse an existing Razorpay order if available.
@@ -186,22 +213,69 @@ router.post("/verify", protect, async (req, res) => {
       });
     }
 
-    order.paymentStatus = "paid";
-    order.paymentId = razorpay_payment_id;
-    order.orderStatus = "Order Received";
+    // Deduct configured custom-pizza ingredients in a MongoDB transaction.
+    // Items not yet configured in Inventory are left untouched.
+    const session = await Order.startSession();
+    try {
+      await session.withTransaction(async () => {
+        const freshOrder = await Order.findById(order._id).session(session);
+        if (!freshOrder) throw new Error("Order no longer exists");
+        if (freshOrder.paymentStatus === "paid") return;
 
-    await order.save();
+        for (const item of freshOrder.items) {
+          if (!item.customization || !item.customization.base) continue;
+
+          const ingredients = [
+            { name: item.customization.base, category: "base" },
+            { name: item.customization.sauce, category: "sauce" },
+            { name: item.customization.cheese, category: "cheese" },
+            ...(item.customization.vegetables || []).map(name => ({ name, category: "vegetable" }))
+          ];
+
+          for (const ingredient of ingredients) {
+            const configured = await Inventory.findOne({
+              name: ingredient.name,
+              category: ingredient.category
+            }).session(session);
+
+            if (!configured) continue;
+
+            const result = await Inventory.updateOne(
+              {
+                _id: configured._id,
+                quantity: { $gte: item.quantity }
+              },
+              { $inc: { quantity: -item.quantity } },
+              { session }
+            );
+
+            if (result.modifiedCount !== 1) {
+              throw new Error(`Insufficient stock for ${ingredient.name}`);
+            }
+          }
+        }
+
+        freshOrder.paymentStatus = "paid";
+        freshOrder.paymentId = razorpay_payment_id;
+        freshOrder.orderStatus = "Order Received";
+        await freshOrder.save({ session });
+      });
+    } finally {
+      await session.endSession();
+    }
+
+    const updatedOrder = await Order.findById(order._id);
 
     const io = req.app.get("io");
 
     if (io) {
-      io.emit("order-updated", order);
+      io.emit("order-updated", updatedOrder);
     }
 
     res.json({
       success: true,
       message: "Payment successful!",
-      order
+      order: updatedOrder
     });
 
   } catch (error) {
