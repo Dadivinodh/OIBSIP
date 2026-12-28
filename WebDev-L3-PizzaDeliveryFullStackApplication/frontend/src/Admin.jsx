@@ -1,4 +1,3 @@
-
 import React, { useEffect, useState } from "react";
 import API from "./api";
 
@@ -260,10 +259,12 @@ export default function Admin() {
     width: "100%",
     padding: "12px",
     margin: "7px 0 15px",
-    border: "1px solid #ddd",
+    border: "1px solid #cbd5e1",
     borderRadius: "8px",
     boxSizing: "border-box",
-    fontSize: "15px"
+    fontSize: "15px",
+    color: "#222222",
+    background: "#ffffff"
   };
 
   const buttonStyle = {
@@ -271,9 +272,27 @@ export default function Admin() {
     border: "none",
     borderRadius: "8px",
     background: "#e85d04",
-    color: "white",
+    color: "#ffffff",
     cursor: "pointer",
     fontWeight: "bold"
+  };
+
+  const sectionStyle = {
+    background: "#ffffff",
+    color: "#222222",
+    padding: "20px",
+    borderRadius: "12px",
+    marginBottom: "20px",
+    boxShadow: "0 2px 10px rgba(0,0,0,0.05)"
+  };
+
+  const cardStyle = {
+    background: "#ffffff",
+    color: "#222222",
+    padding: "16px",
+    borderRadius: "12px",
+    marginBottom: "12px",
+    boxShadow: "0 2px 10px rgba(0,0,0,0.05)"
   };
 
   if (!admin || !token) {
@@ -283,12 +302,14 @@ export default function Admin() {
         display: "grid",
         placeItems: "center",
         background: "#fff4eb",
+        color: "#222222",
         padding: "20px"
       }}>
         <form
           onSubmit={login}
           style={{
-            background: "white",
+            background: "#ffffff",
+            color: "#222222",
             padding: "30px",
             borderRadius: "16px",
             width: "100%",
@@ -297,19 +318,19 @@ export default function Admin() {
             boxShadow: "0 5px 25px #0001"
           }}
         >
-          <h1 style={{ textAlign: "center" }}>
+          <h1 style={{ textAlign: "center", color: "#222222" }}>
             🍕 PizzaHub
           </h1>
 
-          <h2 style={{ textAlign: "center" }}>
+          <h2 style={{ textAlign: "center", color: "#222222" }}>
             Admin Login
           </h2>
 
-          <p style={{ textAlign: "center", color: "#777" }}>
+          <p style={{ textAlign: "center", color: "#666666" }}>
             Administrator access only
           </p>
 
-          <label>Email Address</label>
+          <label style={{ color: "#222222" }}>Email Address</label>
           <input
             style={fieldStyle}
             type="email"
@@ -319,7 +340,7 @@ export default function Admin() {
             required
           />
 
-          <label>Password</label>
+          <label style={{ color: "#222222" }}>Password</label>
           <input
             style={fieldStyle}
             type="password"
@@ -330,7 +351,7 @@ export default function Admin() {
           />
 
           {error && (
-            <p style={{ color: "red" }}>{error}</p>
+            <p style={{ color: "#b42318" }}>{error}</p>
           )}
 
           <button
@@ -343,7 +364,8 @@ export default function Admin() {
 
           <p style={{
             textAlign: "center",
-            marginTop: "20px"
+            marginTop: "20px",
+            color: "#222222"
           }}>
             <a href="/" style={{ color: "#e85d04" }}>
               Back to Customer Website
@@ -358,11 +380,12 @@ export default function Admin() {
     <div style={{
       minHeight: "100vh",
       background: "#f5f6fa",
+      color: "#222222",
       fontFamily: "Arial, sans-serif"
     }}>
       <header style={{
         background: "#242424",
-        color: "white",
+        color: "#ffffff",
         padding: "18px",
         display: "flex",
         justifyContent: "space-between",
@@ -370,10 +393,10 @@ export default function Admin() {
         flexWrap: "wrap",
         gap: "12px"
       }}>
-        <h2>🍕 PizzaHub Admin</h2>
+        <h2 style={{ color: "#ffffff", margin: 0 }}>🍕 PizzaHub Admin</h2>
 
-        <div>
-          <span style={{ marginRight: "12px" }}>
+        <div style={{ color: "#ffffff" }}>
+          <span style={{ marginRight: "12px", color: "#ffffff" }}>
             Hi, {admin.name}
           </span>
 
@@ -389,10 +412,11 @@ export default function Admin() {
       <main style={{
         maxWidth: "1100px",
         margin: "auto",
-        padding: "20px"
+        padding: "20px",
+        color: "#222222"
       }}>
-        <h1>Admin Dashboard</h1>
-        <p>Manage your pizza business from here.</p>
+        <h1 style={{ color: "#222222" }}>Admin Dashboard</h1>
+        <p style={{ color: "#444444" }}>Manage your pizza business from here.</p>
 
         <div style={{
           display: "flex",
@@ -410,7 +434,7 @@ export default function Admin() {
               onClick={() => setTab(value)}
               style={{
                 ...buttonStyle,
-                background: tab === value ? "#e85d04" : "#333"
+                background: tab === value ? "#e85d04" : "#333333"
               }}
             >
               {label}
@@ -419,33 +443,28 @@ export default function Admin() {
         </div>
 
         {message && (
-          <p style={{ color: "green", fontWeight: "bold" }}>
+          <p style={{ color: "#16803c", fontWeight: "bold" }}>
             {message}
           </p>
         )}
 
         {error && (
-          <p style={{ color: "red", fontWeight: "bold" }}>
+          <p style={{ color: "#b42318", fontWeight: "bold" }}>
             {error}
           </p>
         )}
 
-        {loading && <p>Loading...</p>}
+        {loading && <p style={{ color: "#333333" }}>Loading...</p>}
 
         {tab === "menu" && (
           <>
-            <section style={{
-              background: "white",
-              padding: "20px",
-              borderRadius: "12px",
-              marginBottom: "25px"
-            }}>
-              <h2>
+            <section style={sectionStyle}>
+              <h2 style={{ color: "#222222" }}>
                 {editingId ? "Edit Pizza" : "Add New Pizza"}
               </h2>
 
               <form onSubmit={savePizza}>
-                <label>Pizza Name</label>
+                <label style={{ color: "#222222" }}>Pizza Name</label>
                 <input
                   style={fieldStyle}
                   value={pizza.name}
@@ -455,7 +474,7 @@ export default function Admin() {
                   required
                 />
 
-                <label>Description</label>
+                <label style={{ color: "#222222" }}>Description</label>
                 <textarea
                   style={fieldStyle}
                   value={pizza.description}
@@ -467,7 +486,7 @@ export default function Admin() {
                   }
                 />
 
-                <label>Image URL</label>
+                <label style={{ color: "#222222" }}>Image URL</label>
                 <input
                   style={fieldStyle}
                   type="url"
@@ -478,7 +497,7 @@ export default function Admin() {
                   placeholder="https://example.com/pizza.jpg"
                 />
 
-                <label>Price (₹)</label>
+                <label style={{ color: "#222222" }}>Price (₹)</label>
                 <input
                   style={fieldStyle}
                   type="number"
@@ -491,7 +510,7 @@ export default function Admin() {
                   required
                 />
 
-                <label>Category</label>
+                <label style={{ color: "#222222" }}>Category</label>
                 <select
                   style={fieldStyle}
                   value={pizza.category}
@@ -506,7 +525,7 @@ export default function Admin() {
                   <option>Non-Vegetarian</option>
                 </select>
 
-                <label>
+                <label style={{ color: "#222222" }}>
                   <input
                     type="checkbox"
                     checked={pizza.available}
@@ -534,7 +553,7 @@ export default function Admin() {
                       type="button"
                       style={{
                         ...buttonStyle,
-                        background: "#555",
+                        background: "#555555",
                         marginLeft: "10px"
                       }}
                       onClick={() => {
@@ -549,27 +568,21 @@ export default function Admin() {
               </form>
             </section>
 
-            <h2>Pizza Menu ({pizzas.length})</h2>
+            <h2 style={{ color: "#222222" }}>Pizza Menu ({pizzas.length})</h2>
 
             {pizzas.map((item) => (
-              <div
-                key={item._id}
-                style={{
-                  background: "white",
-                  padding: "16px",
-                  borderRadius: "12px",
-                  marginBottom: "12px",
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  flexWrap: "wrap",
-                  gap: "12px"
-                }}
-              >
+              <div key={item._id} style={{
+                ...cardStyle,
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: "12px"
+              }}>
                 <div>
-                  <h3>{item.name}</h3>
-                  <p>₹{item.price} · {item.category}</p>
-                  <p>
+                  <h3 style={{ color: "#222222" }}>{item.name}</h3>
+                  <p style={{ color: "#444444" }}>₹{item.price} · {item.category}</p>
+                  <p style={{ color: "#444444" }}>
                     {item.available ? "🟢 Available" : "🔴 Unavailable"}
                   </p>
                 </div>
@@ -603,35 +616,29 @@ export default function Admin() {
 
         {tab === "orders" && (
           <>
-            <h2>Customer Orders ({orders.length})</h2>
+            <h2 style={{ color: "#222222" }}>Customer Orders ({orders.length})</h2>
 
             {orders.map((order) => (
-              <div
-                key={order._id}
-                style={{
-                  background: "white",
-                  padding: "18px",
-                  borderRadius: "12px",
-                  marginBottom: "15px"
-                }}
-              >
-                <h3>Order #{order._id.slice(-8)}</h3>
+              <div key={order._id} style={cardStyle}>
+                <h3 style={{ color: "#222222" }}>
+                  Order #{order._id.slice(-8)}
+                </h3>
 
-                <p>Customer: {order.user?.name || "Unknown"}</p>
-                <p>Email: {order.user?.email || "Unknown"}</p>
-                <p>Total: ₹{order.totalAmount}</p>
-                <p>Payment: {order.paymentStatus}</p>
-                <p>Address: {order.deliveryAddress}</p>
+                <p style={{ color: "#444444" }}>Customer: {order.user?.name || "Unknown"}</p>
+                <p style={{ color: "#444444" }}>Email: {order.user?.email || "Unknown"}</p>
+                <p style={{ color: "#444444" }}>Total: ₹{order.totalAmount}</p>
+                <p style={{ color: "#444444" }}>Payment: {order.paymentStatus}</p>
+                <p style={{ color: "#444444" }}>Address: {order.deliveryAddress}</p>
 
-                <h4>Items</h4>
+                <h4 style={{ color: "#222222" }}>Items</h4>
 
                 {order.items.map((item, index) => (
-                  <p key={item._id || index}>
+                  <p key={item._id || index} style={{ color: "#444444" }}>
                     {item.name} × {item.quantity}
                   </p>
                 ))}
 
-                <label>Update delivery status</label>
+                <label style={{ color: "#222222" }}>Update delivery status</label>
 
                 <select
                   style={fieldStyle}
@@ -657,20 +664,12 @@ export default function Admin() {
 
         {tab === "inventory" && (
           <>
-            <h2>Inventory Management</h2>
+            <h2 style={{ color: "#222222" }}>Inventory Management</h2>
 
-            <form
-              onSubmit={saveStock}
-              style={{
-                background: "white",
-                padding: "20px",
-                borderRadius: "12px",
-                marginBottom: "20px"
-              }}
-            >
-              <h3>Add or Update Stock</h3>
+            <form onSubmit={saveStock} style={sectionStyle}>
+              <h3 style={{ color: "#222222" }}>Add or Update Stock</h3>
 
-              <label>Ingredient Name</label>
+              <label style={{ color: "#222222" }}>Ingredient Name</label>
               <input
                 style={fieldStyle}
                 value={stock.name}
@@ -680,7 +679,7 @@ export default function Admin() {
                 required
               />
 
-              <label>Category</label>
+              <label style={{ color: "#222222" }}>Category</label>
               <input
                 style={fieldStyle}
                 value={stock.category}
@@ -690,7 +689,7 @@ export default function Admin() {
                 required
               />
 
-              <label>Quantity</label>
+              <label style={{ color: "#222222" }}>Quantity</label>
               <input
                 style={fieldStyle}
                 type="number"
@@ -702,7 +701,7 @@ export default function Admin() {
                 required
               />
 
-              <label>Unit</label>
+              <label style={{ color: "#222222" }}>Unit</label>
               <input
                 style={fieldStyle}
                 value={stock.unit}
@@ -711,7 +710,7 @@ export default function Admin() {
                 }
               />
 
-              <label>Low Stock Alert Threshold</label>
+              <label style={{ color: "#222222" }}>Low Stock Alert Threshold</label>
               <input
                 style={fieldStyle}
                 type="number"
@@ -734,27 +733,19 @@ export default function Admin() {
               </button>
             </form>
 
-            <h3>Current Inventory</h3>
+            <h3 style={{ color: "#222222" }}>Current Inventory</h3>
 
             {inventory.map((item) => (
-              <div
-                key={item._id}
-                style={{
-                  background: "white",
-                  padding: "15px",
-                  borderRadius: "10px",
-                  marginBottom: "10px"
-                }}
-              >
-                <strong>{item.name}</strong>
-                <p>Category: {item.category}</p>
-                <p>Quantity: {item.quantity} {item.unit}</p>
+              <div key={item._id} style={cardStyle}>
+                <strong style={{ color: "#222222" }}>{item.name}</strong>
+                <p style={{ color: "#444444" }}>Category: {item.category}</p>
+                <p style={{ color: "#444444" }}>Quantity: {item.quantity} {item.unit}</p>
 
                 <p style={{
                   color:
                     item.quantity <= item.lowStockThreshold
-                      ? "red"
-                      : "green"
+                      ? "#b42318"
+                      : "#16803c"
                 }}>
                   {item.quantity <= item.lowStockThreshold
                     ? "⚠️ Low Stock"
