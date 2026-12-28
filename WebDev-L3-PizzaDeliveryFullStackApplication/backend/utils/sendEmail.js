@@ -1,34 +1,49 @@
 
 const sendEmail = async (options) => {
   try {
-    const response = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${process.env.RESEND_API_KEY}`,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        from: "Pizza Delivery <onboarding@resend.dev>",
-        to: [options.email],
-        subject: options.subject,
-        text: options.message,
-        html: options.html
-      })
-    });
+    if (!process.env.BREVO_API_KEY) {
+      throw new Error("BREVO_API_KEY is missing");
+    }
+
+    const response = await fetch(
+      "https://api.brevo.com/v3/smtp/email",
+      {
+        method: "POST",
+        headers: {
+          "api-key": process.env.BREVO_API_KEY,
+          "Content-Type": "application/json",
+          "Accept": "application/json"
+        },
+        body: JSON.stringify({
+          sender: {
+            name: "Pizza Delivery",
+            email: "dadivinodhanandh@gmail.com"
+          },
+          to: [
+            {
+              email: options.email
+            }
+          ],
+          subject: options.subject,
+          textContent: options.message,
+          htmlContent: options.html || options.message
+        })
+      }
+    );
 
     const result = await response.json();
 
     if (!response.ok) {
       throw new Error(
-        result.message || "Resend email sending failed"
+        result.message || "Brevo email sending failed"
       );
     }
 
-    console.log("Email sent successfully:", result.id);
+    console.log("Brevo email sent:", result.messageId);
     return result;
 
   } catch (error) {
-    console.error("RESEND EMAIL ERROR:", error.message);
+    console.error("BREVO EMAIL ERROR:", error.message);
     throw error;
   }
 };
