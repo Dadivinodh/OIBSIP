@@ -7,14 +7,25 @@ const crypto = require("crypto");
 const { protect } = require("../middleware/auth");
 const Order = require("../models/Order");
 
-const razorpay = new Razorpay({
-  key_id: process.env.RAZORPAY_KEY_ID,
-  key_secret: process.env.RAZORPAY_KEY_SECRET
-});
+// Razorpay is optional until credentials are configured.
+const razorpay =
+  process.env.RAZORPAY_KEY_ID &&
+  process.env.RAZORPAY_KEY_SECRET
+    ? new Razorpay({
+        key_id: process.env.RAZORPAY_KEY_ID,
+        key_secret: process.env.RAZORPAY_KEY_SECRET
+      })
+    : null;
 
 // Create Razorpay checkout order
 router.post("/create-order", protect, async (req, res) => {
   try {
+    if (!razorpay) {
+      return res.status(503).json({
+        message: "Payment service is not configured yet"
+      });
+    }
+
     const { orderId } = req.body;
 
     const order = await Order.findOne({
@@ -23,11 +34,15 @@ router.post("/create-order", protect, async (req, res) => {
     });
 
     if (!order) {
-      return res.status(404).json({ message: "Order not found" });
+      return res.status(404).json({
+        message: "Order not found"
+      });
     }
 
     if (order.paymentStatus === "paid") {
-      return res.status(400).json({ message: "Order is already paid" });
+      return res.status(400).json({
+        message: "Order is already paid"
+      });
     }
 
     const razorpayOrder = await razorpay.orders.create({
@@ -46,13 +61,22 @@ router.post("/create-order", protect, async (req, res) => {
       key: process.env.RAZORPAY_KEY_ID
     });
   } catch (error) {
-    res.status(500).json({ message: "Payment order creation failed" });
+    console.error("Create payment error:", error.message);
+    res.status(500).json({
+      message: "Payment order creation failed"
+    });
   }
 });
 
-// Verify payment signature
+// Verify Razorpay payment signature
 router.post("/verify", protect, async (req, res) => {
   try {
+    if (!process.env.RAZORPAY_KEY_SECRET) {
+      return res.status(503).json({
+        message: "Payment service is not configured yet"
+      });
+    }
+
     const {
       orderId,
       razorpay_order_id,
@@ -66,7 +90,9 @@ router.post("/verify", protect, async (req, res) => {
     });
 
     if (!order || order.razorpayOrderId !== razorpay_order_id) {
-      return res.status(400).json({ message: "Invalid order" });
+      return res.status(400).json({
+        message: "Invalid order"
+      });
     }
 
     const expectedSignature = crypto
@@ -74,16 +100,27 @@ router.post("/verify", protect, async (req, res) => {
       .update(`${razorpay_order_id}|${razorpay_payment_id}`)
       .digest("hex");
 
-    if (expectedSignature !== razorpay_signature) {
-      return res.status(400).json({ message: "Payment verification failed" });
+    const signaturesMatch =
+      typeof razorpay_signature === "string" &&
+      crypto.timingSafeEqual(
+        Buffer.from(expectedSignature),
+        Buffer.from(razorpay_signature)
+      );
+
+    if (!signaturesMatch) {
+      return res.status(400).json({
+        message: "Payment verification failed"
+      });
     }
 
     order.paymentStatus = "paid";
     order.paymentId = razorpay_payment_id;
     order.orderStatus = "Order Received";
+
     await order.save();
 
     const io = req.app.get("io");
+
     if (io) {
       io.emit("order-updated", order);
     }
@@ -93,7 +130,10 @@ router.post("/verify", protect, async (req, res) => {
       order
     });
   } catch (error) {
-    res.status(500).json({ message: "Payment verification failed" });
+    console.error("Payment verification error:", error.message);
+    res.status(500).json({
+      message: "Payment verification failed"
+    });
   }
 });
 
