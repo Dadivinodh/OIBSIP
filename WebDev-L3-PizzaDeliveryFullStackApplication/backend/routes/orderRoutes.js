@@ -8,6 +8,41 @@ const { protect } = require("../middleware/auth");
 
 const router = express.Router();
 
+// CUSTOM PIZZA PRICE LIST
+const BASE_PRICES = {
+  "Classic Hand Tossed": 100,
+  "Thin Crust": 120,
+  "Cheese Burst": 150,
+  "Whole Wheat": 130,
+  "Pan Pizza": 140
+};
+
+const SAUCE_PRICES = {
+  "Classic Tomato": 20,
+  "Spicy Red": 25,
+  "BBQ Sauce": 30,
+  "Pesto Sauce": 40,
+  "Creamy Garlic": 35
+};
+
+const CHEESE_PRICES = {
+  "Mozzarella": 40,
+  "Cheddar": 50,
+  "Parmesan": 60,
+  "Vegan Cheese": 65
+};
+
+const VEGETABLE_PRICES = {
+  "Onion": 15,
+  "Tomato": 15,
+  "Capsicum": 20,
+  "Mushroom": 25,
+  "Olives": 25,
+  "Sweet Corn": 20,
+  "Jalapeno": 20,
+  "Pineapple": 25
+};
+
 // PLACE A NEW ORDER
 router.post("/", protect, async (req, res) => {
   try {
@@ -19,9 +54,17 @@ router.post("/", protect, async (req, res) => {
       });
     }
 
-    if (!deliveryAddress || !deliveryAddress.trim()) {
+    if (!deliveryAddress ||
+        typeof deliveryAddress !== "string" ||
+        !deliveryAddress.trim()) {
       return res.status(400).json({
         message: "Delivery address is required."
+      });
+    }
+
+    if (deliveryAddress.trim().length > 500) {
+      return res.status(400).json({
+        message: "Delivery address is too long."
       });
     }
 
@@ -35,47 +78,122 @@ router.post("/", protect, async (req, res) => {
     const orderItems = [];
 
     for (const item of items) {
-      if (!mongoose.isValidObjectId(item.pizzaId)) {
-        return res.status(400).json({
-          message: "Invalid pizza selection."
-        });
-      }
-
       const quantity = Number(item.quantity);
 
-      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 20) {
+      if (!Number.isInteger(quantity) ||
+          quantity < 1 ||
+          quantity > 20) {
         return res.status(400).json({
           message: "Each pizza quantity must be between 1 and 20."
         });
       }
 
-      const pizza = await Pizza.findOne({
-        _id: item.pizzaId,
-        available: true
-      });
+      let price = 0;
+      let pizzaId = null;
+      let name = "";
+      let customization = {
+        base: "",
+        sauce: "",
+        cheese: "",
+        vegetables: []
+      };
 
-      if (!pizza) {
-        return res.status(404).json({
-          message: "One of the selected pizzas is unavailable."
+      // CUSTOM PIZZA
+      if (item.isCustom === true) {
+        const selected = item.customization || {};
+
+        if (!Object.prototype.hasOwnProperty.call(
+          BASE_PRICES, selected.base
+        )) {
+          return res.status(400).json({
+            message: "Invalid pizza base."
+          });
+        }
+
+        if (!Object.prototype.hasOwnProperty.call(
+          SAUCE_PRICES, selected.sauce
+        )) {
+          return res.status(400).json({
+            message: "Invalid pizza sauce."
+          });
+        }
+
+        if (!Object.prototype.hasOwnProperty.call(
+          CHEESE_PRICES, selected.cheese
+        )) {
+          return res.status(400).json({
+            message: "Invalid cheese selection."
+          });
+        }
+
+        if (!Array.isArray(selected.vegetables) ||
+            selected.vegetables.length > 8) {
+          return res.status(400).json({
+            message: "Invalid vegetable selection."
+          });
+        }
+
+        const uniqueVegetables = [...new Set(selected.vegetables)];
+
+        for (const vegetable of uniqueVegetables) {
+          if (!Object.prototype.hasOwnProperty.call(
+            VEGETABLE_PRICES, vegetable
+          )) {
+            return res.status(400).json({
+              message: "Invalid vegetable selection."
+            });
+          }
+        }
+
+        price =
+          BASE_PRICES[selected.base] +
+          SAUCE_PRICES[selected.sauce] +
+          CHEESE_PRICES[selected.cheese] +
+          uniqueVegetables.reduce(
+            (sum, vegetable) => sum + VEGETABLE_PRICES[vegetable],
+            0
+          );
+
+        name = "Custom Pizza";
+
+        customization = {
+          base: selected.base,
+          sauce: selected.sauce,
+          cheese: selected.cheese,
+          vegetables: uniqueVegetables
+        };
+      } else {
+        // NORMAL MENU PIZZA
+        if (!mongoose.isValidObjectId(item.pizzaId)) {
+          return res.status(400).json({
+            message: "Invalid pizza selection."
+          });
+        }
+
+        const pizza = await Pizza.findOne({
+          _id: item.pizzaId,
+          available: true
         });
+
+        if (!pizza) {
+          return res.status(404).json({
+            message: "One of the selected pizzas is unavailable."
+          });
+        }
+
+        pizzaId = pizza._id;
+        name = pizza.name;
+        price = pizza.price;
       }
 
-      const itemTotal = pizza.price * quantity;
-      totalAmount += itemTotal;
+      totalAmount += price * quantity;
 
       orderItems.push({
-        pizza: pizza._id,
-        name: pizza.name,
+        pizza: pizzaId,
+        name,
         quantity,
-        price: pizza.price,
-        customization: {
-          base: item.customization?.base || "",
-          sauce: item.customization?.sauce || "",
-          cheese: item.customization?.cheese || "",
-          vegetables: Array.isArray(item.customization?.vegetables)
-            ? item.customization.vegetables
-            : []
-        }
+        price,
+        customization
       });
     }
 
@@ -88,20 +206,12 @@ router.post("/", protect, async (req, res) => {
       orderStatus: "Order Received"
     });
 
-    const io = req.app.get("io");
-
-    if (io) {
-      io.emit("new-order", {
-        orderId: order._id,
-        status: order.orderStatus
-      });
-    }
-
     res.status(201).json({
       success: true,
       message: "Order created. Complete payment to confirm it.",
       order
     });
+
   } catch (error) {
     console.error("Order creation error:", error);
 
@@ -111,7 +221,7 @@ router.post("/", protect, async (req, res) => {
   }
 });
 
-// GET ALL ORDERS BELONGING TO THE LOGGED-IN CUSTOMER
+// GET CUSTOMER ORDERS
 router.get("/my-orders", protect, async (req, res) => {
   try {
     const orders = await Order.find({
@@ -125,7 +235,10 @@ router.get("/my-orders", protect, async (req, res) => {
       count: orders.length,
       orders
     });
+
   } catch (error) {
+    console.error("Fetch orders error:", error);
+
     res.status(500).json({
       message: "Unable to fetch your orders."
     });
@@ -156,7 +269,10 @@ router.get("/:id", protect, async (req, res) => {
       success: true,
       order
     });
+
   } catch (error) {
+    console.error("Fetch order error:", error);
+
     res.status(500).json({
       message: "Unable to fetch this order."
     });
