@@ -12,12 +12,30 @@ export default function App() {
   const [showCart, setShowCart] = useState(false);
   const [showLogin, setShowLogin] = useState(false);
 
+  const [authMode, setAuthMode] = useState("login");
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authMessage, setAuthMessage] = useState("");
+  const [authError, setAuthError] = useState("");
+
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+
+  const [loggedInUser, setLoggedInUser] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("user")) || null;
+    } catch {
+      return null;
+    }
+  });
+
   useEffect(() => {
     async function loadPizzas() {
       try {
         const response = await API.get("/pizzas");
         setPizzas(response.data.pizzas || []);
-      } catch (err) {
+      } catch {
         setError("Unable to load pizzas. Please try again.");
       } finally {
         setLoading(false);
@@ -27,10 +45,41 @@ export default function App() {
     loadPizzas();
   }, []);
 
+  // Handle email verification links
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get("token");
+
+    if (window.location.pathname === "/verify-email" && token) {
+      API.get("/auth/verify-email", { params: { token } })
+        .then((response) => {
+          setShowLogin(true);
+          setAuthMode("login");
+          setAuthMessage(
+            response.data.message || "Email verified successfully! Please login."
+          );
+          window.history.replaceState({}, "", "/");
+        })
+        .catch((err) => {
+          setShowLogin(true);
+          setAuthError(
+            err.response?.data?.message || "Email verification failed."
+          );
+        });
+    }
+
+    // Handle password reset links
+    if (window.location.pathname === "/reset-password" && token) {
+      setShowLogin(true);
+      setAuthMode("reset");
+    }
+  }, []);
+
   const filteredPizzas = useMemo(() => {
     return pizzas.filter((pizza) => {
-      const matchesSearch =
-        pizza.name.toLowerCase().includes(search.toLowerCase());
+      const matchesSearch = pizza.name
+        .toLowerCase()
+        .includes(search.toLowerCase());
 
       const matchesCategory =
         category === "All" || pizza.category === category;
@@ -77,6 +126,109 @@ export default function App() {
     0
   );
 
+  const openAuth = (mode = "login") => {
+    setAuthMode(mode);
+    setAuthMessage("");
+    setAuthError("");
+    setShowLogin(true);
+  };
+
+  const handleAuth = async (e) => {
+    e.preventDefault();
+    setAuthLoading(true);
+    setAuthError("");
+    setAuthMessage("");
+
+    try {
+      if (authMode === "register") {
+        if (password !== confirmPassword) {
+          throw new Error("Passwords do not match.");
+        }
+
+        const response = await API.post("/auth/register", {
+          name,
+          email,
+          password
+        });
+
+        setAuthMessage(
+          response.data.message ||
+          "Registration successful! Check your email for verification."
+        );
+        setAuthMode("login");
+        setPassword("");
+        setConfirmPassword("");
+      }
+
+      else if (authMode === "login") {
+        const response = await API.post("/auth/login", {
+          email,
+          password
+        });
+
+        localStorage.setItem("token", response.data.token);
+        localStorage.setItem("user", JSON.stringify(response.data.user));
+
+        setLoggedInUser(response.data.user);
+        setShowLogin(false);
+        setPassword("");
+      }
+
+      else if (authMode === "forgot") {
+        const response = await API.post("/auth/forgot-password", {
+          email
+        });
+
+        setAuthMessage(
+          response.data.message ||
+          "If your account exists, a password reset email has been sent."
+        );
+      }
+
+      else if (authMode === "reset") {
+        const token = new URLSearchParams(window.location.search).get("token");
+
+        if (!token) {
+          throw new Error("Password reset token is missing.");
+        }
+
+        if (password !== confirmPassword) {
+          throw new Error("Passwords do not match.");
+        }
+
+        const response = await API.post(
+          `/auth/reset-password/${token}`,
+          { password }
+        );
+
+        setAuthMessage(
+          response.data.message || "Password reset successful! Please login."
+        );
+
+        setAuthMode("login");
+        setPassword("");
+        setConfirmPassword("");
+        window.history.replaceState({}, "", "/");
+      }
+    } catch (err) {
+      setAuthError(
+        err.response?.data?.message ||
+        err.message ||
+        "Something went wrong. Please try again."
+      );
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const logout = () => {
+    localStorage.removeItem("token");
+    localStorage.removeItem("user");
+    setLoggedInUser(null);
+    setAuthMessage("You have logged out successfully.");
+    openAuth("login");
+  };
+
   return (
     <div className="app">
       <header className="navbar">
@@ -91,12 +243,21 @@ export default function App() {
         </nav>
 
         <div>
-          <button
-            className="login-button"
-            onClick={() => setShowLogin(true)}
-          >
-            Login / Register
-          </button>
+          {loggedInUser ? (
+            <>
+              <span>Hi, {loggedInUser.name}</span>
+              <button className="login-button" onClick={logout}>
+                Logout
+              </button>
+            </>
+          ) : (
+            <button
+              className="login-button"
+              onClick={() => openAuth("login")}
+            >
+              Login / Register
+            </button>
+          )}
 
           <button
             className="login-button"
@@ -155,7 +316,6 @@ export default function App() {
           </div>
 
           {loading && <p>Loading delicious pizzas...</p>}
-
           {error && <p>{error}</p>}
 
           {!loading && !error && filteredPizzas.length === 0 && (
@@ -166,9 +326,7 @@ export default function App() {
             {filteredPizzas.map((pizza) => (
               <article className="pizza-card" key={pizza._id}>
                 <span className="pizza-tag">{pizza.category}</span>
-
                 <div className="pizza-image">🍕</div>
-
                 <h3>{pizza.name}</h3>
                 <p>{pizza.description}</p>
 
@@ -241,7 +399,7 @@ export default function App() {
               disabled={cart.length === 0}
               onClick={() => {
                 setShowCart(false);
-                setShowLogin(true);
+                openAuth("login");
               }}
             >
               Continue to Login
@@ -260,15 +418,113 @@ export default function App() {
               ✕
             </button>
 
-            <h2>Welcome to PizzaHub!</h2>
-            <p>Customer login and registration will be connected next.</p>
+            <h2>
+              {authMode === "register" && "Create Your Account"}
+              {authMode === "login" && "Welcome to PizzaHub!"}
+              {authMode === "forgot" && "Forgot Password?"}
+              {authMode === "reset" && "Create New Password"}
+            </h2>
 
-            <button
-              className="primary-button"
-              onClick={() => setShowLogin(false)}
-            >
-              Close
-            </button>
+            {authMessage && (
+              <p style={{ color: "green" }}>{authMessage}</p>
+            )}
+
+            {authError && (
+              <p style={{ color: "red" }}>{authError}</p>
+            )}
+
+            <form onSubmit={handleAuth}>
+              {authMode === "register" && (
+                <input
+                  type="text"
+                  placeholder="Your full name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  required
+                />
+              )}
+
+              {authMode !== "reset" && (
+                <input
+                  type="email"
+                  placeholder="Email address"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                />
+              )}
+
+              {(authMode === "login" ||
+                authMode === "register" ||
+                authMode === "reset") && (
+                <input
+                  type="password"
+                  placeholder={
+                    authMode === "reset" ? "New password" : "Password"
+                  }
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  minLength={8}
+                  required
+                />
+              )}
+
+              {(authMode === "register" || authMode === "reset") && (
+                <input
+                  type="password"
+                  placeholder="Confirm password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  minLength={8}
+                  required
+                />
+              )}
+
+              <button
+                type="submit"
+                className="primary-button"
+                disabled={authLoading}
+              >
+                {authLoading
+                  ? "Please wait..."
+                  : authMode === "register"
+                  ? "Register"
+                  : authMode === "login"
+                  ? "Login"
+                  : authMode === "forgot"
+                  ? "Send Reset Link"
+                  : "Reset Password"}
+              </button>
+            </form>
+
+            {authMode === "login" && (
+              <>
+                <p>
+                  Don't have an account?{" "}
+                  <button onClick={() => openAuth("register")}>
+                    Register
+                  </button>
+                </p>
+                <button onClick={() => openAuth("forgot")}>
+                  Forgot Password?
+                </button>
+              </>
+            )}
+
+            {authMode === "register" && (
+              <p>
+                Already registered?{" "}
+                <button onClick={() => openAuth("login")}>
+                  Login
+                </button>
+              </p>
+            )}
+
+            {(authMode === "forgot" || authMode === "reset") && (
+              <button onClick={() => openAuth("login")}>
+                Back to Login
+              </button>
+            )}
           </div>
         </div>
       )}
