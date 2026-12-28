@@ -1,38 +1,86 @@
 
-import React, { useState } from "react";
-
-const pizzas = [
-  {
-    name: "Margherita",
-    description: "Classic cheese, fresh tomato and basil.",
-    price: 199,
-    emoji: "🍕",
-    tag: "Classic"
-  },
-  {
-    name: "Farmhouse",
-    description: "Onion, capsicum, tomato and golden cheese.",
-    price: 299,
-    emoji: "🍄",
-    tag: "Popular"
-  },
-  {
-    name: "Paneer Delight",
-    description: "Spiced paneer, vegetables and creamy sauce.",
-    price: 349,
-    emoji: "🧀",
-    tag: "Special"
-  }
-];
+import React, { useEffect, useMemo, useState } from "react";
+import API from "./api";
 
 export default function App() {
-  const [selectedPizza, setSelectedPizza] = useState(null);
+  const [pizzas, setPizzas] = useState([]);
+  const [cart, setCart] = useState([]);
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("All");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [showCart, setShowCart] = useState(false);
   const [showLogin, setShowLogin] = useState(false);
+
+  useEffect(() => {
+    async function loadPizzas() {
+      try {
+        const response = await API.get("/pizzas");
+        setPizzas(response.data.pizzas || []);
+      } catch (err) {
+        setError("Unable to load pizzas. Please try again.");
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    loadPizzas();
+  }, []);
+
+  const filteredPizzas = useMemo(() => {
+    return pizzas.filter((pizza) => {
+      const matchesSearch =
+        pizza.name.toLowerCase().includes(search.toLowerCase());
+
+      const matchesCategory =
+        category === "All" || pizza.category === category;
+
+      return pizza.available && matchesSearch && matchesCategory;
+    });
+  }, [pizzas, search, category]);
+
+  const addToCart = (pizza) => {
+    setCart((current) => {
+      const existing = current.find((item) => item._id === pizza._id);
+
+      if (existing) {
+        return current.map((item) =>
+          item._id === pizza._id
+            ? { ...item, quantity: item.quantity + 1 }
+            : item
+        );
+      }
+
+      return [...current, { ...pizza, quantity: 1 }];
+    });
+  };
+
+  const changeQuantity = (id, amount) => {
+    setCart((current) =>
+      current
+        .map((item) =>
+          item._id === id
+            ? { ...item, quantity: item.quantity + amount }
+            : item
+        )
+        .filter((item) => item.quantity > 0)
+    );
+  };
+
+  const totalItems = cart.reduce(
+    (sum, item) => sum + item.quantity,
+    0
+  );
+
+  const totalPrice = cart.reduce(
+    (sum, item) => sum + item.price * item.quantity,
+    0
+  );
 
   return (
     <div className="app">
       <header className="navbar">
-        <a className="brand" href="#">
+        <a className="brand" href="#home">
           🍕 Pizza<span>Hub</span>
         </a>
 
@@ -42,12 +90,21 @@ export default function App() {
           <a href="#about">About</a>
         </nav>
 
-        <button
-          className="login-button"
-          onClick={() => setShowLogin(true)}
-        >
-          Login / Register
-        </button>
+        <div>
+          <button
+            className="login-button"
+            onClick={() => setShowLogin(true)}
+          >
+            Login / Register
+          </button>
+
+          <button
+            className="login-button"
+            onClick={() => setShowCart(true)}
+          >
+            🛒 Cart ({totalItems})
+          </button>
+        </div>
       </header>
 
       <main>
@@ -60,38 +117,65 @@ export default function App() {
               <span>a slice of pizza.</span>
             </h1>
             <p className="hero-description">
-              Create your favourite pizza, choose your toppings
-              and enjoy every delicious bite.
+              Discover delicious pizzas, choose your favourite
+              and enjoy every bite.
             </p>
             <a className="primary-button" href="#menu">
-              Explore Our Menu →
+              Order Now →
             </a>
           </div>
 
-          <div className="hero-pizza" aria-label="Pizza illustration">
-            🍕
-          </div>
+          <div className="hero-pizza">🍕</div>
         </section>
 
         <section className="menu-section" id="menu">
           <div className="section-heading">
             <p className="eyebrow">MADE WITH LOVE</p>
             <h2>Our Delicious Menu</h2>
-            <p>Find your favourite slice.</p>
+            <p>Fresh flavours, delivered to your door.</p>
           </div>
 
+          <input
+            type="search"
+            placeholder="Search your favourite pizza..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+
+          <div className="category-filters">
+            {["All", "Vegetarian", "Non-Vegetarian"].map((item) => (
+              <button
+                key={item}
+                className={category === item ? "active" : ""}
+                onClick={() => setCategory(item)}
+              >
+                {item}
+              </button>
+            ))}
+          </div>
+
+          {loading && <p>Loading delicious pizzas...</p>}
+
+          {error && <p>{error}</p>}
+
+          {!loading && !error && filteredPizzas.length === 0 && (
+            <p>No pizzas found. Try another search.</p>
+          )}
+
           <div className="pizza-grid">
-            {pizzas.map((pizza) => (
-              <article className="pizza-card" key={pizza.name}>
-                <span className="pizza-tag">{pizza.tag}</span>
-                <div className="pizza-image">{pizza.emoji}</div>
+            {filteredPizzas.map((pizza) => (
+              <article className="pizza-card" key={pizza._id}>
+                <span className="pizza-tag">{pizza.category}</span>
+
+                <div className="pizza-image">🍕</div>
+
                 <h3>{pizza.name}</h3>
                 <p>{pizza.description}</p>
 
                 <div className="pizza-card-bottom">
                   <strong>₹{pizza.price}</strong>
-                  <button onClick={() => setSelectedPizza(pizza)}>
-                    Choose Pizza
+                  <button onClick={() => addToCart(pizza)}>
+                    Add +
                   </button>
                 </div>
               </article>
@@ -108,7 +192,7 @@ export default function App() {
               Build a pizza that is completely yours.
             </p>
           </div>
-          <button onClick={() => setSelectedPizza({ name: "Custom Pizza" })}>
+          <button onClick={() => alert("Custom pizza builder is coming next!")}>
             Start Building →
           </button>
         </section>
@@ -119,6 +203,53 @@ export default function App() {
         <p>Pizza Delivery Full-Stack Application</p>
       </footer>
 
+      {showCart && (
+        <div className="modal-backdrop">
+          <div className="modal">
+            <button
+              className="close-button"
+              onClick={() => setShowCart(false)}
+            >
+              ✕
+            </button>
+
+            <h2>Your Shopping Cart 🛒</h2>
+
+            {cart.length === 0 && <p>Your cart is empty.</p>}
+
+            {cart.map((item) => (
+              <div key={item._id}>
+                <h3>{item.name}</h3>
+                <p>₹{item.price} × {item.quantity}</p>
+
+                <button onClick={() => changeQuantity(item._id, -1)}>
+                  −
+                </button>
+
+                <strong> {item.quantity} </strong>
+
+                <button onClick={() => changeQuantity(item._id, 1)}>
+                  +
+                </button>
+              </div>
+            ))}
+
+            <h3>Total: ₹{totalPrice}</h3>
+
+            <button
+              className="primary-button"
+              disabled={cart.length === 0}
+              onClick={() => {
+                setShowCart(false);
+                setShowLogin(true);
+              }}
+            >
+              Continue to Login
+            </button>
+          </div>
+        </div>
+      )}
+
       {showLogin && (
         <div className="modal-backdrop">
           <div className="modal">
@@ -128,37 +259,15 @@ export default function App() {
             >
               ✕
             </button>
+
             <h2>Welcome to PizzaHub!</h2>
-            <p>Customer login and registration will be connected to our backend.</p>
+            <p>Customer login and registration will be connected next.</p>
+
             <button
               className="primary-button"
               onClick={() => setShowLogin(false)}
             >
               Close
-            </button>
-          </div>
-        </div>
-      )}
-
-      {selectedPizza && (
-        <div className="modal-backdrop">
-          <div className="modal">
-            <button
-              className="close-button"
-              onClick={() => setSelectedPizza(null)}
-            >
-              ✕
-            </button>
-            <h2>{selectedPizza.name}</h2>
-            <p>
-              Our pizza builder and ordering system will be connected
-              in the next development steps.
-            </p>
-            <button
-              className="primary-button"
-              onClick={() => setSelectedPizza(null)}
-            >
-              Got it
             </button>
           </div>
         </div>
