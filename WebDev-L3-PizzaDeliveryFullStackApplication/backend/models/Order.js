@@ -13,7 +13,8 @@ const orderSchema = new mongoose.Schema(
       {
         pizza: {
           type: mongoose.Schema.Types.ObjectId,
-          ref: "Pizza"
+          ref: "Pizza",
+          default: null
         },
 
         name: {
