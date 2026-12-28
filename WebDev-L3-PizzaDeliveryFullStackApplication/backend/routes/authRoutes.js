@@ -177,6 +177,12 @@ router.post("/login", async (req, res) => {
       });
     }
 
+    if (user.isBlocked) {
+      return res.status(403).json({
+        message: "Your account has been blocked. Please contact support."
+      });
+    }
+
     if (!user.isVerified) {
       return res.status(403).json({
         message: "Please verify your email first"
