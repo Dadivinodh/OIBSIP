@@ -1,769 +1,180 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import API from "./api";
 
-const emptyPizza = {
-  name: "",
-  description: "",
-  image: "",
-  price: "",
-  category: "Vegetarian",
-  available: true
-};
+const EMPTY_PIZZA = { name: "", description: "", image: "", price: "", category: "Vegetarian", available: true };
+const EMPTY_STOCK = { name: "", category: "base", quantity: "", unit: "pieces", lowStockThreshold: 5 };
+const EMPTY_COUPON = { code: "", description: "", discountType: "percentage", discountValue: 10, minimumOrder: 0, maxDiscount: 0, usageLimit: 0, expiresAt: "", active: true };
+const EMPTY_SETTINGS = { siteName: "PizzaHub", tagline: "Fresh pizza, delivered with love.", logoUrl: "", faviconUrl: "", primaryColor: "#e85d04", secondaryColor: "#242424", heroTitle: "", heroSubtitle: "", heroImage: "", contactEmail: "", contactPhone: "", address: "", aboutText: "", socialLinks: { instagram: "", facebook: "", youtube: "" }, maintenanceMode: false };
+
+const tabs = [
+  ["overview", "▦ Overview"], ["settings", "⚙ Website settings"], ["menu", "🍕 Menu"],
+  ["orders", "📦 Orders"], ["inventory", "📊 Inventory"], ["customers", "👥 Customers"],
+  ["coupons", "🎟 Coupons"], ["payments", "💳 Payments"], ["analytics", "📈 Analytics"],
+  ["admins", "🛡 Administrators"]
+];
 
 export default function Admin() {
-  const [admin, setAdmin] = useState(
-    () => JSON.parse(localStorage.getItem("adminUser") || "null")
-  );
-
-  const [token, setToken] = useState(
-    () => localStorage.getItem("adminToken") || ""
-  );
-
+  const [admin, setAdmin] = useState(() => { try { return JSON.parse(localStorage.getItem("adminUser") || "null"); } catch { return null; } });
+  const [token, setToken] = useState(() => localStorage.getItem("adminToken") || "");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [tab, setTab] = useState("overview");
+  const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
-
-  const [tab, setTab] = useState("menu");
   const [pizzas, setPizzas] = useState([]);
   const [orders, setOrders] = useState([]);
   const [inventory, setInventory] = useState([]);
+  const [customers, setCustomers] = useState([]);
+  const [coupons, setCoupons] = useState([]);
+  const [admins, setAdmins] = useState([]);
+  const [analytics, setAnalytics] = useState({});
+  const [settings, setSettings] = useState(EMPTY_SETTINGS);
+  const [pizza, setPizza] = useState(EMPTY_PIZZA);
+  const [editingPizza, setEditingPizza] = useState("");
+  const [stock, setStock] = useState(EMPTY_STOCK);
+  const [coupon, setCoupon] = useState(EMPTY_COUPON);
+  const [customerOrders, setCustomerOrders] = useState({});
+  const headers = { Authorization: `Bearer ${token}` };
 
-  const [editingId, setEditingId] = useState(null);
-  const [pizza, setPizza] = useState(emptyPizza);
+  const request = async (fn) => {
+    try { setBusy(true); setError(""); setMessage(""); await fn(); }
+    catch (e) { setError(e.response?.data?.message || e.message || "Request failed"); }
+    finally { setBusy(false); }
+  };
 
-  const [stock, setStock] = useState({
-    name: "",
-    category: "",
-    quantity: "",
-    unit: "pieces",
-    lowStockThreshold: 5
+  const loadAll = async () => request(async () => {
+    const calls = await Promise.all([
+      API.get("/admin/pizzas", { headers }),
+      API.get("/admin/orders", { headers }),
+      API.get("/admin/inventory", { headers }),
+      API.get("/admin/settings", { headers }),
+      API.get("/admin/customers", { headers }),
+      API.get("/admin/coupons", { headers }),
+      API.get("/admin/analytics", { headers }),
+      API.get("/admin/admins", { headers })
+    ]);
+    setPizzas(calls[0].data); setOrders(calls[1].data); setInventory(calls[2].data);
+    setSettings({ ...EMPTY_SETTINGS, ...calls[3].data, socialLinks: { ...EMPTY_SETTINGS.socialLinks, ...(calls[3].data.socialLinks || {}) } });
+    setCustomers(calls[4].data); setCoupons(calls[5].data); setAnalytics(calls[6].data); setAdmins(calls[7].data);
   });
 
-  const headers = {
-    Authorization: `Bearer ${token}`
-  };
-
-  const loadDashboard = async () => {
-    try {
-      setLoading(true);
-      setError("");
-
-      const [pizzaResponse, orderResponse, inventoryResponse] =
-        await Promise.all([
-          API.get("/admin/pizzas", { headers }),
-          API.get("/admin/orders", { headers }),
-          API.get("/admin/inventory", { headers })
-        ]);
-
-      setPizzas(pizzaResponse.data);
-      setOrders(orderResponse.data);
-      setInventory(inventoryResponse.data);
-    } catch (err) {
-      setError(
-        err.response?.data?.message ||
-        "Unable to load admin dashboard."
-      );
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    if (token && admin?.role === "admin") {
-      loadDashboard();
-    }
-  }, [token]);
+  useEffect(() => { if (token && admin?.role === "admin") loadAll(); }, [token]);
 
   const login = async (e) => {
     e.preventDefault();
-
-    setLoading(true);
-    setError("");
-    setMessage("");
-
-    try {
-      const response = await API.post("/auth/admin-login", {
-        email,
-        password
-      });
-
-      if (response.data.user?.role !== "admin") {
-        throw new Error("Administrator access required.");
-      }
-
-      localStorage.setItem("adminToken", response.data.token);
-      localStorage.setItem(
-        "adminUser",
-        JSON.stringify(response.data.user)
-      );
-
-      setToken(response.data.token);
-      setAdmin(response.data.user);
-      setPassword("");
-    } catch (err) {
-      setError(
-        err.response?.data?.message ||
-        err.message ||
-        "Admin login failed."
-      );
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const logout = () => {
-    localStorage.removeItem("adminToken");
-    localStorage.removeItem("adminUser");
-
-    setToken("");
-    setAdmin(null);
-    setPizzas([]);
-    setOrders([]);
-    setInventory([]);
-  };
-
-  const savePizza = async (e) => {
-    e.preventDefault();
-
-    try {
-      setLoading(true);
-      setError("");
-      setMessage("");
-
-      const data = {
-        ...pizza,
-        price: Number(pizza.price)
-      };
-
-      if (editingId) {
-        await API.put(
-          `/admin/pizzas/${editingId}`,
-          data,
-          { headers }
-        );
-
-        setMessage("Pizza updated successfully!");
-      } else {
-        await API.post("/admin/pizzas", data, { headers });
-
-        setMessage("New pizza added successfully!");
-      }
-
-      setPizza(emptyPizza);
-      setEditingId(null);
-
-      await loadDashboard();
-    } catch (err) {
-      setError(
-        err.response?.data?.message ||
-        "Unable to save pizza."
-      );
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const editPizza = (item) => {
-    setPizza({
-      name: item.name,
-      description: item.description || "",
-      image: item.image || "",
-      price: item.price,
-      category: item.category,
-      available: item.available
+    await request(async () => {
+      const r = await API.post("/auth/admin-login", { email, password });
+      if (r.data.user?.role !== "admin") throw new Error("Administrator access required");
+      localStorage.setItem("adminToken", r.data.token);
+      localStorage.setItem("adminUser", JSON.stringify(r.data.user));
+      setToken(r.data.token); setAdmin(r.data.user); setPassword("");
+      setMessage("Admin login successful");
     });
-
-    setEditingId(item._id);
-    setMessage("");
-    setError("");
-
-    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+  const logout = () => {
+    localStorage.removeItem("adminToken"); localStorage.removeItem("adminUser");
+    setToken(""); setAdmin(null);
   };
 
-  const removePizza = async (id) => {
-    if (!window.confirm("Remove this pizza from the customer menu?")) {
-      return;
-    }
-
-    try {
-      await API.delete(`/admin/pizzas/${id}`, { headers });
-
-      setMessage("Pizza removed from customer menu.");
-      await loadDashboard();
-    } catch (err) {
-      setError(
-        err.response?.data?.message ||
-        "Unable to remove pizza."
-      );
-    }
+  const savePizza = (e) => { e.preventDefault(); request(async () => {
+    const data = { ...pizza, price: Number(pizza.price) };
+    if (editingPizza) await API.put(`/admin/pizzas/${editingPizza}`, data, { headers });
+    else await API.post("/admin/pizzas", data, { headers });
+    setPizza(EMPTY_PIZZA); setEditingPizza(""); setMessage("Pizza saved"); await loadAll();
+  }); };
+  const saveStock = (e) => { e.preventDefault(); request(async () => {
+    await API.post("/admin/inventory", { ...stock, quantity: Number(stock.quantity), lowStockThreshold: Number(stock.lowStockThreshold) }, { headers });
+    setStock(EMPTY_STOCK); setMessage("Stock saved"); await loadAll();
+  }); };
+  const saveSettings = (e) => { e.preventDefault(); request(async () => {
+    const r = await API.put("/admin/settings", settings, { headers });
+    setSettings({ ...EMPTY_SETTINGS, ...r.data.settings }); setMessage("Website settings saved");
+  }); };
+  const saveCoupon = (e) => { e.preventDefault(); request(async () => {
+    await API.post("/admin/coupons", { ...coupon, expiresAt: coupon.expiresAt || null }, { headers });
+    setCoupon(EMPTY_COUPON); setMessage("Coupon created"); await loadAll();
+  }); };
+  const updateOrder = (id, orderStatus) => request(async () => {
+    await API.patch(`/admin/orders/${id}/status`, { orderStatus }, { headers }); setMessage("Order status updated"); await loadAll();
+  });
+  const refund = (order) => {
+    if (!window.confirm(`Request a full Razorpay refund of ₹${order.totalAmount}?`)) return;
+    request(async () => { await API.post(`/admin/payments/${order._id}/refund`, { reason: "Admin dashboard refund" }, { headers }); setMessage("Refund request submitted"); await loadAll(); });
   };
+  const customerOrdersFor = (id) => request(async () => {
+    const r = await API.get(`/admin/customers/${id}/orders`, { headers });
+    setCustomerOrders(old => ({ ...old, [id]: r.data }));
+  });
+  const field = { width: "100%", boxSizing: "border-box", padding: 11, margin: "6px 0 13px", border: "1px solid #cbd5e1", borderRadius: 8, background: "#fff", color: "#172033", fontSize: 14 };
+  const button = { border: 0, borderRadius: 8, padding: "10px 14px", background: settings.primaryColor || "#e85d04", color: "#fff", fontWeight: 700, cursor: "pointer", margin: "3px" };
+  const card = { background: "#fff", color: "#172033", border: "1px solid #e5e7eb", borderRadius: 13, padding: 16, marginBottom: 13, boxShadow: "0 3px 12px #1018280a" };
+  const label = { display: "block", color: "#344054", fontWeight: 650, fontSize: 13 };
+  const stats = useMemo(() => [
+    ["Total orders", analytics.allOrders || 0], ["Paid orders", analytics.paidOrders || 0],
+    ["Customers", analytics.customers || 0], ["Pending orders", analytics.pendingOrders || 0],
+    ["Today's sales", `₹${analytics.todayRevenue || 0}`], ["Monthly sales", `₹${analytics.monthRevenue || 0}`],
+    ["Total revenue", `₹${analytics.totalRevenue || 0}`], ["Menu items", pizzas.length]
+  ], [analytics, pizzas.length]);
 
-  const updateOrder = async (id, orderStatus) => {
-    try {
-      await API.patch(
-        `/admin/orders/${id}/status`,
-        { orderStatus },
-        { headers }
-      );
+  if (!admin || !token) return <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: 20, background: "#fff4eb", fontFamily: "Arial" }}>
+    <form onSubmit={login} style={{ ...card, width: "min(380px, 100%)", padding: 26 }}>
+      <h1 style={{ textAlign: "center" }}>🍕 PizzaHub</h1><h2 style={{ textAlign: "center" }}>Admin Login</h2>
+      <label style={label}>Email</label><input style={field} type="email" value={email} onChange={e => setEmail(e.target.value)} required />
+      <label style={label}>Password</label><input style={field} type="password" value={password} onChange={e => setPassword(e.target.value)} required />
+      {error && <p style={{ color: "#b42318" }}>{error}</p>}
+      <button style={{ ...button, width: "100%" }} disabled={busy}>{busy ? "Please wait…" : "Login as Admin"}</button>
+      <p style={{ textAlign: "center" }}><a href="/">Back to customer website</a></p>
+    </form>
+  </div>;
 
-      setMessage("Order status updated!");
-      await loadDashboard();
-    } catch (err) {
-      setError(
-        err.response?.data?.message ||
-        "Unable to update order."
-      );
-    }
-  };
+  return <div style={{ minHeight: "100vh", background: "#f3f5f9", color: "#172033", fontFamily: "Arial,sans-serif" }}>
+    <header style={{ background: settings.secondaryColor || "#242424", color: "#fff", padding: "15px 20px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+      <div><h2 style={{ margin: 0 }}>{settings.siteName || "PizzaHub"} Admin</h2><small>Business control centre · {admin.name}</small></div>
+      <div><button style={button} onClick={loadAll}>↻ Refresh</button><button style={{ ...button, background: "#555" }} onClick={logout}>Logout</button></div>
+    </header>
+    <div style={{ display: "flex", minHeight: "calc(100vh - 65px)" }}>
+      <aside style={{ width: 205, flexShrink: 0, background: "#202735", padding: "14px 9px", display: "flex", flexDirection: "column", gap: 5 }}>
+        {tabs.map(([key, title]) => <button key={key} onClick={() => setTab(key)} style={{ textAlign: "left", border: 0, borderRadius: 8, padding: "11px 10px", color: "#fff", background: tab === key ? (settings.primaryColor || "#e85d04") : "transparent", cursor: "pointer" }}>{title}</button>)}
+      </aside>
+      <main style={{ padding: 20, width: "100%", maxWidth: 1250, margin: "0 auto", minWidth: 0 }}>
+        {message && <div style={{ ...card, borderLeft: "4px solid #159455", color: "#087443" }}>{message}</div>}
+        {error && <div style={{ ...card, borderLeft: "4px solid #c62828", color: "#b42318" }}>{error}</div>}
+        {busy && <p>Working…</p>}
 
-  const saveStock = async (e) => {
-    e.preventDefault();
+        {tab === "overview" && <><h1>Business overview</h1><div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(145px,1fr))", gap: 12 }}>{stats.map(([name, value]) => <div key={name} style={card}><small>{name}</small><h2 style={{ margin: "9px 0 0" }}>{value}</h2></div>)}</div><section style={card}><h3>Top-selling items</h3>{(analytics.topItems || []).length ? analytics.topItems.map(x => <p key={x.name}>{x.name} — {x.quantity} sold</p>) : <p>No paid sales yet.</p>}</section><p>Use the navigation to manage the website, menu, orders, stock, customers and promotions.</p></>}
 
-    try {
-      setLoading(true);
+        {tab === "settings" && <section style={card}><h2>Website settings & branding</h2><form onSubmit={saveSettings}>
+          {["siteName","tagline","logoUrl","faviconUrl","primaryColor","secondaryColor","heroTitle","heroSubtitle","heroImage","contactEmail","contactPhone","address"].map(k => <label key={k} style={label}>{k.replace(/([A-Z])/g," $1")}<input style={field} value={settings[k] || ""} onChange={e => setSettings({ ...settings, [k]: e.target.value })} /></label>)}
+          <label style={label}>About website<textarea style={field} rows="4" value={settings.aboutText || ""} onChange={e => setSettings({ ...settings, aboutText: e.target.value })} /></label>
+          <h3>Social links</h3>{["instagram","facebook","youtube"].map(k => <label key={k} style={label}>{k}<input style={field} value={settings.socialLinks?.[k] || ""} onChange={e => setSettings({ ...settings, socialLinks: { ...settings.socialLinks, [k]: e.target.value } })} /></label>)}
+          <label><input type="checkbox" checked={!!settings.maintenanceMode} onChange={e => setSettings({ ...settings, maintenanceMode: e.target.checked })} /> Enable maintenance mode (setting is saved; customer-side maintenance screen must be connected separately)</label><p><button style={button}>Save website settings</button></p>
+        </form></section>}
 
-      await API.post(
-        "/admin/inventory",
-        {
-          ...stock,
-          quantity: Number(stock.quantity),
-          lowStockThreshold: Number(stock.lowStockThreshold)
-        },
-        { headers }
-      );
+        {tab === "menu" && <><section style={card}><h2>{editingPizza ? "Edit pizza" : "Add pizza"}</h2><form onSubmit={savePizza}>
+          <label style={label}>Name<input style={field} value={pizza.name} onChange={e => setPizza({ ...pizza, name: e.target.value })} required /></label>
+          <label style={label}>Description<textarea style={field} value={pizza.description} onChange={e => setPizza({ ...pizza, description: e.target.value })} /></label>
+          <label style={label}>Image URL<input style={field} type="url" value={pizza.image} onChange={e => setPizza({ ...pizza, image: e.target.value })} /></label>
+          <label style={label}>Price (₹)<input style={field} type="number" min="0" step="0.01" value={pizza.price} onChange={e => setPizza({ ...pizza, price: e.target.value })} required /></label>
+          <label style={label}>Category<select style={field} value={pizza.category} onChange={e => setPizza({ ...pizza, category: e.target.value })}><option>Vegetarian</option><option>Non-Vegetarian</option></select></label>
+          <label><input type="checkbox" checked={pizza.available} onChange={e => setPizza({ ...pizza, available: e.target.checked })} /> Available to customers</label><p><button style={button}>{editingPizza ? "Save changes" : "Add pizza"}</button>{editingPizza && <button type="button" style={{ ...button, background: "#555" }} onClick={() => { setEditingPizza(""); setPizza(EMPTY_PIZZA); }}>Cancel</button>}</p>
+        </form></section><h2>Menu ({pizzas.length})</h2>{pizzas.map(p => <div key={p._id} style={card}><b>{p.name}</b> · ₹{p.price} · {p.category} · {p.available ? "Available" : "Hidden"}<p>{p.description}</p><button style={button} onClick={() => { setPizza({ name:p.name, description:p.description || "", image:p.image || "", price:p.price, category:p.category, available:p.available }); setEditingPizza(p._id); }}>Edit</button><button style={{ ...button, background:"#b42318" }} onClick={() => request(async () => { await API.delete(`/admin/pizzas/${p._id}`, { headers }); await loadAll(); })}>Hide from menu</button></div>)}</>}
 
-      setMessage("Inventory updated successfully!");
+        {tab === "orders" && <><h2>Orders ({orders.length})</h2>{orders.map(o => <div key={o._id} style={card}><b>#{o._id.slice(-8)}</b> · {new Date(o.createdAt).toLocaleString()}<p>Customer: {o.user?.name || "Unknown"} · {o.user?.email || ""}</p><p>Total: ₹{o.totalAmount} · Payment: <b>{o.paymentStatus}</b></p><p>Delivery: {o.deliveryAddress}</p>{o.items.map((it,i) => <p key={it._id || i}>{it.name} × {it.quantity} {it.customization?.base ? `(${it.customization.base}, ${it.customization.sauce}, ${it.customization.cheese})` : ""}</p>)}<label style={label}>Delivery status<select style={field} value={o.orderStatus} onChange={e => updateOrder(o._id,e.target.value)}>{["Order Received","In Kitchen","Sent to Delivery","Delivered","Cancelled"].map(s => <option key={s}>{s}</option>)}</select></label>{o.paymentStatus === "paid" && <button style={{ ...button, background:"#b42318" }} onClick={() => refund(o)}>Request full refund</button>}</div>)}</>}
 
-      setStock({
-        name: "",
-        category: "",
-        quantity: "",
-        unit: "pieces",
-        lowStockThreshold: 5
-      });
+        {tab === "inventory" && <><section style={card}><h2>Add / update stock</h2><form onSubmit={saveStock}><label style={label}>Ingredient name<input style={field} value={stock.name} onChange={e => setStock({ ...stock, name:e.target.value })} required /></label><label style={label}>Category<select style={field} value={stock.category} onChange={e => setStock({ ...stock, category:e.target.value })}>{["base","sauce","cheese","vegetable"].map(c => <option key={c}>{c}</option>)}</select></label><label style={label}>Quantity<input style={field} type="number" min="0" value={stock.quantity} onChange={e => setStock({ ...stock, quantity:e.target.value })} required /></label><label style={label}>Unit<input style={field} value={stock.unit} onChange={e => setStock({ ...stock, unit:e.target.value })} /></label><label style={label}>Low-stock threshold<input style={field} type="number" min="0" value={stock.lowStockThreshold} onChange={e => setStock({ ...stock, lowStockThreshold:e.target.value })} /></label><button style={button}>Save stock</button></form></section><h2>Current inventory ({inventory.length})</h2>{inventory.map(i => <div key={i._id} style={card}><b>{i.name}</b> · {i.category}<p>{i.quantity} {i.unit} · Alert at {i.lowStockThreshold}</p><b style={{ color:i.quantity <= i.lowStockThreshold ? "#b42318" : "#087443" }}>{i.quantity <= i.lowStockThreshold ? "LOW STOCK" : "Stock available"}</b><p><button style={button} onClick={() => setStock({ name:i.name, category:i.category, quantity:i.quantity, unit:i.unit, lowStockThreshold:i.lowStockThreshold })}>Edit quantity</button><button style={{ ...button, background:"#b42318" }} onClick={() => request(async () => { await API.delete(`/admin/inventory/${i._id}`, { headers }); await loadAll(); })}>Delete</button></p></div>)}</>}
 
-      await loadDashboard();
-    } catch (err) {
-      setError(
-        err.response?.data?.message ||
-        "Unable to update inventory."
-      );
-    } finally {
-      setLoading(false);
-    }
-  };
+        {tab === "customers" && <><h2>Customers ({customers.length})</h2>{customers.map(c => <div key={c._id} style={card}><b>{c.name}</b><p>{c.email} · {c.isVerified ? "Verified" : "Not verified"} · {c.isBlocked ? "Blocked" : "Active"}</p><button style={button} onClick={() => request(async () => { await API.patch(`/admin/customers/${c._id}/status`, { isBlocked:!c.isBlocked }, { headers }); await loadAll(); })}>{c.isBlocked ? "Unblock" : "Block"} customer</button><button style={{ ...button, background:"#475467" }} onClick={() => customerOrdersFor(c._id)}>View order history</button><button style={{ ...button, background:"#344054" }} onClick={() => { if (!window.confirm(`Promote ${c.email} to administrator?`)) return; request(async () => { await API.patch(`/admin/admins/${c._id}/role`, { role:"admin" }, { headers }); await loadAll(); }); }}>Promote to admin</button>{customerOrders[c._id] && <div><b>Order history</b>{customerOrders[c._id].map(o => <p key={o._id}>#{o._id.slice(-8)} · ₹{o.totalAmount} · {o.paymentStatus} · {o.orderStatus}</p>)}</div>}</div>)}</>}
 
-  const fieldStyle = {
-    width: "100%",
-    padding: "12px",
-    margin: "7px 0 15px",
-    border: "1px solid #cbd5e1",
-    borderRadius: "8px",
-    boxSizing: "border-box",
-    fontSize: "15px",
-    color: "#222222",
-    background: "#ffffff"
-  };
+        {tab === "coupons" && <><section style={card}><h2>Create coupon</h2><form onSubmit={saveCoupon}><label style={label}>Code<input style={field} value={coupon.code} onChange={e => setCoupon({ ...coupon, code:e.target.value.toUpperCase() })} required /></label><label style={label}>Description<input style={field} value={coupon.description} onChange={e => setCoupon({ ...coupon, description:e.target.value })} /></label><label style={label}>Discount type<select style={field} value={coupon.discountType} onChange={e => setCoupon({ ...coupon, discountType:e.target.value })}><option value="percentage">Percentage</option><option value="fixed">Fixed rupees</option></select></label>{["discountValue","minimumOrder","maxDiscount","usageLimit"].map(k => <label key={k} style={label}>{k}<input style={field} type="number" min="0" value={coupon[k]} onChange={e => setCoupon({ ...coupon, [k]:e.target.value })} /></label>)}<label style={label}>Expiry date<input style={field} type="date" value={coupon.expiresAt} onChange={e => setCoupon({ ...coupon, expiresAt:e.target.value })} /></label><button style={button}>Create coupon</button></form></section><h2>Coupons</h2>{coupons.map(c => <div key={c._id} style={card}><b>{c.code}</b> · {c.discountType === "percentage" ? `${c.discountValue}%` : `₹${c.discountValue}`} · Used {c.usedCount}/{c.usageLimit || "∞"}<p>{c.description} · {c.active ? "Active" : "Inactive"}</p><button style={button} onClick={() => request(async () => { await API.put(`/admin/coupons/${c._id}`, { active:!c.active }, { headers }); await loadAll(); })}>{c.active ? "Disable" : "Enable"}</button><button style={{ ...button, background:"#b42318" }} onClick={() => request(async () => { await API.delete(`/admin/coupons/${c._id}`, { headers }); await loadAll(); })}>Delete</button></div>)}</>}
 
-  const buttonStyle = {
-    padding: "11px 17px",
-    border: "none",
-    borderRadius: "8px",
-    background: "#e85d04",
-    color: "#ffffff",
-    cursor: "pointer",
-    fontWeight: "bold"
-  };
+        {tab === "payments" && <><h2>Payment records</h2>{orders.map(o => <div key={o._id} style={card}><b>Order #{o._id.slice(-8)}</b><p>Amount ₹{o.totalAmount} · Status {o.paymentStatus}</p><p>Razorpay payment ID: {o.paymentId || "—"}</p><p>Razorpay order ID: {o.razorpayOrderId || "—"}</p>{o.paymentStatus === "paid" && <button style={{ ...button, background:"#b42318" }} onClick={() => refund(o)}>Request full refund</button>}</div>)}</>}
 
-  const sectionStyle = {
-    background: "#ffffff",
-    color: "#222222",
-    padding: "20px",
-    borderRadius: "12px",
-    marginBottom: "20px",
-    boxShadow: "0 2px 10px rgba(0,0,0,0.05)"
-  };
+        {tab === "analytics" && <><h2>Sales analytics</h2><div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(160px,1fr))", gap:10 }}>{stats.slice(0,7).map(([k,v]) => <div key={k} style={card}><small>{k}</small><h2>{v}</h2></div>)}</div><section style={card}><h3>Popular items</h3>{(analytics.topItems || []).map(i => <p key={i.name}>{i.name}: {i.quantity} sold</p>)}</section></>}
 
-  const cardStyle = {
-    background: "#ffffff",
-    color: "#222222",
-    padding: "16px",
-    borderRadius: "12px",
-    marginBottom: "12px",
-    boxShadow: "0 2px 10px rgba(0,0,0,0.05)"
-  };
-
-  if (!admin || !token) {
-    return (
-      <div style={{
-        minHeight: "100vh",
-        display: "grid",
-        placeItems: "center",
-        background: "#fff4eb",
-        color: "#222222",
-        padding: "20px"
-      }}>
-        <form
-          onSubmit={login}
-          style={{
-            background: "#ffffff",
-            color: "#222222",
-            padding: "30px",
-            borderRadius: "16px",
-            width: "100%",
-            maxWidth: "380px",
-            boxSizing: "border-box",
-            boxShadow: "0 5px 25px #0001"
-          }}
-        >
-          <h1 style={{ textAlign: "center", color: "#222222" }}>
-            🍕 PizzaHub
-          </h1>
-
-          <h2 style={{ textAlign: "center", color: "#222222" }}>
-            Admin Login
-          </h2>
-
-          <p style={{ textAlign: "center", color: "#666666" }}>
-            Administrator access only
-          </p>
-
-          <label style={{ color: "#222222" }}>Email Address</label>
-          <input
-            style={fieldStyle}
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="Admin email"
-            required
-          />
-
-          <label style={{ color: "#222222" }}>Password</label>
-          <input
-            style={fieldStyle}
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Admin password"
-            required
-          />
-
-          {error && (
-            <p style={{ color: "#b42318" }}>{error}</p>
-          )}
-
-          <button
-            type="submit"
-            disabled={loading}
-            style={{ ...buttonStyle, width: "100%" }}
-          >
-            {loading ? "Logging in..." : "Login as Admin"}
-          </button>
-
-          <p style={{
-            textAlign: "center",
-            marginTop: "20px",
-            color: "#222222"
-          }}>
-            <a href="/" style={{ color: "#e85d04" }}>
-              Back to Customer Website
-            </a>
-          </p>
-        </form>
-      </div>
-    );
-  }
-
-  return (
-    <div style={{
-      minHeight: "100vh",
-      background: "#f5f6fa",
-      color: "#222222",
-      fontFamily: "Arial, sans-serif"
-    }}>
-      <header style={{
-        background: "#242424",
-        color: "#ffffff",
-        padding: "18px",
-        display: "flex",
-        justifyContent: "space-between",
-        alignItems: "center",
-        flexWrap: "wrap",
-        gap: "12px"
-      }}>
-        <h2 style={{ color: "#ffffff", margin: 0 }}>🍕 PizzaHub Admin</h2>
-
-        <div style={{ color: "#ffffff" }}>
-          <span style={{ marginRight: "12px", color: "#ffffff" }}>
-            Hi, {admin.name}
-          </span>
-
-          <button
-            style={buttonStyle}
-            onClick={logout}
-          >
-            Logout
-          </button>
-        </div>
-      </header>
-
-      <main style={{
-        maxWidth: "1100px",
-        margin: "auto",
-        padding: "20px",
-        color: "#222222"
-      }}>
-        <h1 style={{ color: "#222222" }}>Admin Dashboard</h1>
-        <p style={{ color: "#444444" }}>Manage your pizza business from here.</p>
-
-        <div style={{
-          display: "flex",
-          flexWrap: "wrap",
-          gap: "10px",
-          margin: "25px 0"
-        }}>
-          {[
-            ["menu", "🍕 Menu"],
-            ["orders", "📦 Orders"],
-            ["inventory", "📊 Inventory"]
-          ].map(([value, label]) => (
-            <button
-              key={value}
-              onClick={() => setTab(value)}
-              style={{
-                ...buttonStyle,
-                background: tab === value ? "#e85d04" : "#333333"
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        {message && (
-          <p style={{ color: "#16803c", fontWeight: "bold" }}>
-            {message}
-          </p>
-        )}
-
-        {error && (
-          <p style={{ color: "#b42318", fontWeight: "bold" }}>
-            {error}
-          </p>
-        )}
-
-        {loading && <p style={{ color: "#333333" }}>Loading...</p>}
-
-        {tab === "menu" && (
-          <>
-            <section style={sectionStyle}>
-              <h2 style={{ color: "#222222" }}>
-                {editingId ? "Edit Pizza" : "Add New Pizza"}
-              </h2>
-
-              <form onSubmit={savePizza}>
-                <label style={{ color: "#222222" }}>Pizza Name</label>
-                <input
-                  style={fieldStyle}
-                  value={pizza.name}
-                  onChange={(e) =>
-                    setPizza({ ...pizza, name: e.target.value })
-                  }
-                  required
-                />
-
-                <label style={{ color: "#222222" }}>Description</label>
-                <textarea
-                  style={fieldStyle}
-                  value={pizza.description}
-                  onChange={(e) =>
-                    setPizza({
-                      ...pizza,
-                      description: e.target.value
-                    })
-                  }
-                />
-
-                <label style={{ color: "#222222" }}>Image URL</label>
-                <input
-                  style={fieldStyle}
-                  type="url"
-                  value={pizza.image}
-                  onChange={(e) =>
-                    setPizza({ ...pizza, image: e.target.value })
-                  }
-                  placeholder="https://example.com/pizza.jpg"
-                />
-
-                <label style={{ color: "#222222" }}>Price (₹)</label>
-                <input
-                  style={fieldStyle}
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={pizza.price}
-                  onChange={(e) =>
-                    setPizza({ ...pizza, price: e.target.value })
-                  }
-                  required
-                />
-
-                <label style={{ color: "#222222" }}>Category</label>
-                <select
-                  style={fieldStyle}
-                  value={pizza.category}
-                  onChange={(e) =>
-                    setPizza({
-                      ...pizza,
-                      category: e.target.value
-                    })
-                  }
-                >
-                  <option>Vegetarian</option>
-                  <option>Non-Vegetarian</option>
-                </select>
-
-                <label style={{ color: "#222222" }}>
-                  <input
-                    type="checkbox"
-                    checked={pizza.available}
-                    onChange={(e) =>
-                      setPizza({
-                        ...pizza,
-                        available: e.target.checked
-                      })
-                    }
-                  />
-                  {" "}Available to customers
-                </label>
-
-                <div style={{ marginTop: "18px" }}>
-                  <button
-                    style={buttonStyle}
-                    type="submit"
-                    disabled={loading}
-                  >
-                    {editingId ? "Save Changes" : "Add Pizza"}
-                  </button>
-
-                  {editingId && (
-                    <button
-                      type="button"
-                      style={{
-                        ...buttonStyle,
-                        background: "#555555",
-                        marginLeft: "10px"
-                      }}
-                      onClick={() => {
-                        setEditingId(null);
-                        setPizza(emptyPizza);
-                      }}
-                    >
-                      Cancel
-                    </button>
-                  )}
-                </div>
-              </form>
-            </section>
-
-            <h2 style={{ color: "#222222" }}>Pizza Menu ({pizzas.length})</h2>
-
-            {pizzas.map((item) => (
-              <div key={item._id} style={{
-                ...cardStyle,
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                flexWrap: "wrap",
-                gap: "12px"
-              }}>
-                <div>
-                  <h3 style={{ color: "#222222" }}>{item.name}</h3>
-                  <p style={{ color: "#444444" }}>₹{item.price} · {item.category}</p>
-                  <p style={{ color: "#444444" }}>
-                    {item.available ? "🟢 Available" : "🔴 Unavailable"}
-                  </p>
-                </div>
-
-                <div style={{
-                  display: "flex",
-                  gap: "8px",
-                  flexWrap: "wrap"
-                }}>
-                  <button
-                    style={buttonStyle}
-                    onClick={() => editPizza(item)}
-                  >
-                    Edit
-                  </button>
-
-                  <button
-                    style={{
-                      ...buttonStyle,
-                      background: "#b42318"
-                    }}
-                    onClick={() => removePizza(item._id)}
-                  >
-                    Remove
-                  </button>
-                </div>
-              </div>
-            ))}
-          </>
-        )}
-
-        {tab === "orders" && (
-          <>
-            <h2 style={{ color: "#222222" }}>Customer Orders ({orders.length})</h2>
-
-            {orders.map((order) => (
-              <div key={order._id} style={cardStyle}>
-                <h3 style={{ color: "#222222" }}>
-                  Order #{order._id.slice(-8)}
-                </h3>
-
-                <p style={{ color: "#444444" }}>Customer: {order.user?.name || "Unknown"}</p>
-                <p style={{ color: "#444444" }}>Email: {order.user?.email || "Unknown"}</p>
-                <p style={{ color: "#444444" }}>Total: ₹{order.totalAmount}</p>
-                <p style={{ color: "#444444" }}>Payment: {order.paymentStatus}</p>
-                <p style={{ color: "#444444" }}>Address: {order.deliveryAddress}</p>
-
-                <h4 style={{ color: "#222222" }}>Items</h4>
-
-                {order.items.map((item, index) => (
-                  <p key={item._id || index} style={{ color: "#444444" }}>
-                    {item.name} × {item.quantity}
-                  </p>
-                ))}
-
-                <label style={{ color: "#222222" }}>Update delivery status</label>
-
-                <select
-                  style={fieldStyle}
-                  value={order.orderStatus}
-                  onChange={(e) =>
-                    updateOrder(order._id, e.target.value)
-                  }
-                >
-                  {[
-                    "Order Received",
-                    "In Kitchen",
-                    "Sent to Delivery",
-                    "Delivered",
-                    "Cancelled"
-                  ].map((status) => (
-                    <option key={status}>{status}</option>
-                  ))}
-                </select>
-              </div>
-            ))}
-          </>
-        )}
-
-        {tab === "inventory" && (
-          <>
-            <h2 style={{ color: "#222222" }}>Inventory Management</h2>
-
-            <form onSubmit={saveStock} style={sectionStyle}>
-              <h3 style={{ color: "#222222" }}>Add or Update Stock</h3>
-
-              <label style={{ color: "#222222" }}>Ingredient Name</label>
-              <input
-                style={fieldStyle}
-                value={stock.name}
-                onChange={(e) =>
-                  setStock({ ...stock, name: e.target.value })
-                }
-                required
-              />
-
-              <label style={{ color: "#222222" }}>Category</label>
-              <input
-                style={fieldStyle}
-                value={stock.category}
-                onChange={(e) =>
-                  setStock({ ...stock, category: e.target.value })
-                }
-                required
-              />
-
-              <label style={{ color: "#222222" }}>Quantity</label>
-              <input
-                style={fieldStyle}
-                type="number"
-                min="0"
-                value={stock.quantity}
-                onChange={(e) =>
-                  setStock({ ...stock, quantity: e.target.value })
-                }
-                required
-              />
-
-              <label style={{ color: "#222222" }}>Unit</label>
-              <input
-                style={fieldStyle}
-                value={stock.unit}
-                onChange={(e) =>
-                  setStock({ ...stock, unit: e.target.value })
-                }
-              />
-
-              <label style={{ color: "#222222" }}>Low Stock Alert Threshold</label>
-              <input
-                style={fieldStyle}
-                type="number"
-                min="0"
-                value={stock.lowStockThreshold}
-                onChange={(e) =>
-                  setStock({
-                    ...stock,
-                    lowStockThreshold: e.target.value
-                  })
-                }
-              />
-
-              <button
-                style={buttonStyle}
-                type="submit"
-                disabled={loading}
-              >
-                Save Stock
-              </button>
-            </form>
-
-            <h3 style={{ color: "#222222" }}>Current Inventory</h3>
-
-            {inventory.map((item) => (
-              <div key={item._id} style={cardStyle}>
-                <strong style={{ color: "#222222" }}>{item.name}</strong>
-                <p style={{ color: "#444444" }}>Category: {item.category}</p>
-                <p style={{ color: "#444444" }}>Quantity: {item.quantity} {item.unit}</p>
-
-                <p style={{
-                  color:
-                    item.quantity <= item.lowStockThreshold
-                      ? "#b42318"
-                      : "#16803c"
-                }}>
-                  {item.quantity <= item.lowStockThreshold
-                    ? "⚠️ Low Stock"
-                    : "Stock Available"}
-                </p>
-              </div>
-            ))}
-          </>
-        )}
-
-        <button
-          style={{ ...buttonStyle, marginTop: "20px" }}
-          onClick={loadDashboard}
-          disabled={loading}
-        >
-          Refresh Dashboard
-        </button>
+        {tab === "admins" && <><h2>Administrator accounts</h2><p>Existing administrators are listed below. Only existing verified accounts can be promoted or demoted. You cannot change your own role.</p>{admins.map(a => <div key={a._id} style={card}><b>{a.name}</b><p>{a.email} · {a.isVerified ? "Verified" : "Not verified"}</p><button style={{ ...button, background:"#b42318" }} onClick={() => { if (!window.confirm(`Remove administrator access from ${a.email}?`)) return; request(async () => { await API.patch(`/admin/admins/${a._id}/role`, { role:"user" }, { headers }); await loadAll(); }); }}>Remove admin access</button></div>)}</>}
       </main>
     </div>
-  );
+    <style>{`@media(max-width:700px){main{padding:12px!important} aside{width:125px!important} aside button{font-size:11px;padding:9px 5px!important} }`}</style>
+  </div>;
 }
