@@ -2,6 +2,40 @@
 import React, { useEffect, useMemo, useState } from "react";
 import API from "./api";
 
+const bases = [
+  { name: "Classic Hand Tossed", price: 100 },
+  { name: "Thin Crust", price: 120 },
+  { name: "Cheese Burst", price: 150 },
+  { name: "Whole Wheat", price: 130 },
+  { name: "Pan Pizza", price: 140 }
+];
+
+const sauces = [
+  { name: "Classic Tomato", price: 20 },
+  { name: "Spicy Red", price: 25 },
+  { name: "BBQ Sauce", price: 30 },
+  { name: "Pesto Sauce", price: 40 },
+  { name: "Creamy Garlic", price: 35 }
+];
+
+const cheeses = [
+  { name: "Mozzarella", price: 40 },
+  { name: "Cheddar", price: 50 },
+  { name: "Parmesan", price: 60 },
+  { name: "Vegan Cheese", price: 65 }
+];
+
+const vegetables = [
+  { name: "Onion", price: 15 },
+  { name: "Tomato", price: 15 },
+  { name: "Capsicum", price: 20 },
+  { name: "Mushroom", price: 25 },
+  { name: "Olives", price: 25 },
+  { name: "Sweet Corn", price: 20 },
+  { name: "Jalapeno", price: 20 },
+  { name: "Pineapple", price: 25 }
+];
+
 export default function App() {
   const [pizzas, setPizzas] = useState([]);
   const [cart, setCart] = useState([]);
@@ -11,6 +45,12 @@ export default function App() {
   const [error, setError] = useState("");
   const [showCart, setShowCart] = useState(false);
   const [showLogin, setShowLogin] = useState(false);
+
+  const [showBuilder, setShowBuilder] = useState(false);
+  const [selectedBase, setSelectedBase] = useState(bases[0].name);
+  const [selectedSauce, setSelectedSauce] = useState(sauces[0].name);
+  const [selectedCheese, setSelectedCheese] = useState(cheeses[0].name);
+  const [selectedVegetables, setSelectedVegetables] = useState([]);
 
   const [authMode, setAuthMode] = useState("login");
   const [authLoading, setAuthLoading] = useState(false);
@@ -45,7 +85,6 @@ export default function App() {
     loadPizzas();
   }, []);
 
-  // Handle email verification links
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const token = params.get("token");
@@ -68,7 +107,6 @@ export default function App() {
         });
     }
 
-    // Handle password reset links
     if (window.location.pathname === "/reset-password" && token) {
       setShowLogin(true);
       setAuthMode("reset");
@@ -90,25 +128,77 @@ export default function App() {
 
   const addToCart = (pizza) => {
     setCart((current) => {
-      const existing = current.find((item) => item._id === pizza._id);
+      const existing = current.find(
+        (item) => item.cartId === pizza._id
+      );
 
       if (existing) {
         return current.map((item) =>
-          item._id === pizza._id
+          item.cartId === pizza._id
             ? { ...item, quantity: item.quantity + 1 }
             : item
         );
       }
 
-      return [...current, { ...pizza, quantity: 1 }];
+      return [
+        ...current,
+        {
+          ...pizza,
+          cartId: pizza._id,
+          unitPrice: pizza.price,
+          quantity: 1,
+          isCustom: false
+        }
+      ];
     });
+  };
+
+  const toggleVegetable = (vegetable) => {
+    setSelectedVegetables((current) =>
+      current.includes(vegetable)
+        ? current.filter((item) => item !== vegetable)
+        : [...current, vegetable]
+    );
+  };
+
+  const customPrice =
+    bases.find((item) => item.name === selectedBase).price +
+    sauces.find((item) => item.name === selectedSauce).price +
+    cheeses.find((item) => item.name === selectedCheese).price +
+    selectedVegetables.reduce((sum, vegetable) => {
+      const item = vegetables.find((v) => v.name === vegetable);
+      return sum + (item ? item.price : 0);
+    }, 0);
+
+  const addCustomPizza = () => {
+    const customId = "custom-" + Date.now();
+
+    const customPizza = {
+      cartId: customId,
+      _id: customId,
+      name: "My Custom Pizza",
+      price: customPrice,
+      unitPrice: customPrice,
+      quantity: 1,
+      isCustom: true,
+      customization: {
+        base: selectedBase,
+        sauce: selectedSauce,
+        cheese: selectedCheese,
+        vegetables: [...selectedVegetables]
+      }
+    };
+
+    setCart((current) => [...current, customPizza]);
+    setShowBuilder(false);
+    setShowCart(true);
   };
 
   const changeQuantity = (id, amount) => {
     setCart((current) =>
       current
         .map((item) =>
-          item._id === id
+          item.cartId === id
             ? { ...item, quantity: item.quantity + amount }
             : item
         )
@@ -122,7 +212,7 @@ export default function App() {
   );
 
   const totalPrice = cart.reduce(
-    (sum, item) => sum + item.price * item.quantity,
+    (sum, item) => sum + item.unitPrice * item.quantity,
     0
   );
 
@@ -158,9 +248,7 @@ export default function App() {
         setAuthMode("login");
         setPassword("");
         setConfirmPassword("");
-      }
-
-      else if (authMode === "login") {
+      } else if (authMode === "login") {
         const response = await API.post("/auth/login", {
           email,
           password
@@ -172,9 +260,7 @@ export default function App() {
         setLoggedInUser(response.data.user);
         setShowLogin(false);
         setPassword("");
-      }
-
-      else if (authMode === "forgot") {
+      } else if (authMode === "forgot") {
         const response = await API.post("/auth/forgot-password", {
           email
         });
@@ -183,9 +269,7 @@ export default function App() {
           response.data.message ||
           "If your account exists, a password reset email has been sent."
         );
-      }
-
-      else if (authMode === "reset") {
+      } else if (authMode === "reset") {
         const token = new URLSearchParams(window.location.search).get("token");
 
         if (!token) {
@@ -350,7 +434,7 @@ export default function App() {
               Build a pizza that is completely yours.
             </p>
           </div>
-          <button onClick={() => alert("Custom pizza builder is coming next!")}>
+          <button onClick={() => setShowBuilder(true)}>
             Start Building →
           </button>
         </section>
@@ -360,6 +444,104 @@ export default function App() {
         <p>🍕 PizzaHub — Made for pizza lovers.</p>
         <p>Pizza Delivery Full-Stack Application</p>
       </footer>
+
+      {showBuilder && (
+        <div className="modal-backdrop">
+          <div className="modal" style={{ maxWidth: "650px", maxHeight: "90vh", overflowY: "auto" }}>
+            <button
+              className="close-button"
+              onClick={() => setShowBuilder(false)}
+            >
+              ✕
+            </button>
+
+            <h2>🍕 Build Your Own Pizza</h2>
+            <p>Choose your favourite ingredients.</p>
+
+            <h3>1. Choose your base</h3>
+            {bases.map((item) => (
+              <label key={item.name} style={{ display: "block", margin: "10px 0" }}>
+                <input
+                  type="radio"
+                  name="base"
+                  checked={selectedBase === item.name}
+                  onChange={() => setSelectedBase(item.name)}
+                />
+                {" "}{item.name} — ₹{item.price}
+              </label>
+            ))}
+
+            <hr />
+
+            <h3>2. Choose your sauce</h3>
+            {sauces.map((item) => (
+              <label key={item.name} style={{ display: "block", margin: "10px 0" }}>
+                <input
+                  type="radio"
+                  name="sauce"
+                  checked={selectedSauce === item.name}
+                  onChange={() => setSelectedSauce(item.name)}
+                />
+                {" "}{item.name} — ₹{item.price}
+              </label>
+            ))}
+
+            <hr />
+
+            <h3>3. Choose your cheese</h3>
+            {cheeses.map((item) => (
+              <label key={item.name} style={{ display: "block", margin: "10px 0" }}>
+                <input
+                  type="radio"
+                  name="cheese"
+                  checked={selectedCheese === item.name}
+                  onChange={() => setSelectedCheese(item.name)}
+                />
+                {" "}{item.name} — ₹{item.price}
+              </label>
+            ))}
+
+            <hr />
+
+            <h3>4. Select your vegetables</h3>
+            <p>You can select multiple vegetables.</p>
+
+            {vegetables.map((item) => (
+              <label key={item.name} style={{ display: "block", margin: "10px 0" }}>
+                <input
+                  type="checkbox"
+                  checked={selectedVegetables.includes(item.name)}
+                  onChange={() => toggleVegetable(item.name)}
+                />
+                {" "}{item.name} — ₹{item.price}
+              </label>
+            ))}
+
+            <hr />
+
+            <div style={{ background: "#fff3e8", padding: "15px", borderRadius: "10px" }}>
+              <h3>Your Pizza Summary</h3>
+              <p>Base: {selectedBase}</p>
+              <p>Sauce: {selectedSauce}</p>
+              <p>Cheese: {selectedCheese}</p>
+              <p>
+                Vegetables: {selectedVegetables.length
+                  ? selectedVegetables.join(", ")
+                  : "None selected"}
+              </p>
+              <h2>Total: ₹{customPrice}</h2>
+            </div>
+
+            <button
+              className="primary-button"
+              style={{ marginTop: "15px", width: "100%" }}
+              onClick={addCustomPizza}
+            >
+              Add Custom Pizza to Cart — ₹{customPrice}
+            </button>
+          </div>
+        </div>
+      )}
 
       {showCart && (
         <div className="modal-backdrop">
@@ -376,17 +558,28 @@ export default function App() {
             {cart.length === 0 && <p>Your cart is empty.</p>}
 
             {cart.map((item) => (
-              <div key={item._id}>
+              <div key={item.cartId} style={{ marginBottom: "15px" }}>
                 <h3>{item.name}</h3>
-                <p>₹{item.price} × {item.quantity}</p>
+                <p>₹{item.unitPrice} × {item.quantity}</p>
 
-                <button onClick={() => changeQuantity(item._id, -1)}>
+                {item.isCustom && (
+                  <div>
+                    <p>Base: {item.customization.base}</p>
+                    <p>Sauce: {item.customization.sauce}</p>
+                    <p>Cheese: {item.customization.cheese}</p>
+                    <p>
+                      Vegetables: {item.customization.vegetables.join(", ") || "None"}
+                    </p>
+                  </div>
+                )}
+
+                <button onClick={() => changeQuantity(item.cartId, -1)}>
                   −
                 </button>
 
                 <strong> {item.quantity} </strong>
 
-                <button onClick={() => changeQuantity(item._id, 1)}>
+                <button onClick={() => changeQuantity(item.cartId, 1)}>
                   +
                 </button>
               </div>
