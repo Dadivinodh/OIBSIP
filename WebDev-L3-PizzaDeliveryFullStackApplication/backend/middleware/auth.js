@@ -25,6 +25,12 @@ const protect = async (req, res, next) => {
       });
     }
 
+    if (user.role === "user" && user.isBlocked) {
+      return res.status(403).json({
+        message: "Your account has been blocked. Please contact support."
+      });
+    }
+
     req.user = user;
     next();
   } catch (error) {
