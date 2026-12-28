@@ -1,24 +1,36 @@
 
-const nodemailer = require("nodemailer");
-
 const sendEmail = async (options) => {
-  const transporter = nodemailer.createTransport({
-    service: "gmail",
-    auth: {
-      user: process.env.EMAIL_USER,
-      pass: process.env.EMAIL_PASS
+  try {
+    const response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${process.env.RESEND_API_KEY}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        from: "Pizza Delivery <onboarding@resend.dev>",
+        to: [options.email],
+        subject: options.subject,
+        text: options.message,
+        html: options.html
+      })
+    });
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        result.message || "Resend email sending failed"
+      );
     }
-  });
 
-  const mailOptions = {
-    from: `"Pizza Delivery" <${process.env.EMAIL_USER}>`,
-    to: options.email,
-    subject: options.subject,
-    text: options.message,
-    html: options.html
-  };
+    console.log("Email sent successfully:", result.id);
+    return result;
 
-  await transporter.sendMail(mailOptions);
+  } catch (error) {
+    console.error("RESEND EMAIL ERROR:", error.message);
+    throw error;
+  }
 };
 
 module.exports = sendEmail;
