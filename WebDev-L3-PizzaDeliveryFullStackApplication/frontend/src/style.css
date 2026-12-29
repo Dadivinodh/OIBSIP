@@ -341,3 +341,40 @@ footer {
     text-align: center;
   }
 }
+
+
+/* Mobile-first refinements and live order tracking */
+html { -webkit-text-size-adjust: 100%; touch-action: pan-x pan-y pinch-zoom; }
+body { min-width: 320px; }
+button, input, select, textarea { min-height: 44px; }
+.tracking-card { margin-top: 18px; padding: 20px; border: 1px solid #dce8dc; border-radius: 20px; background: linear-gradient(145deg, #ffffff, #f4faf3); color: #203326; text-align: left; box-shadow: 0 12px 32px rgba(27, 74, 42, .08); }
+.tracking-card p { color: #58695d; }
+.tracking-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 8px 0 18px; }
+.tracking-heading h3 { margin-top: 4px; color: #203326; }
+.tracking-kicker { color: #27804a; font-size: 10px; font-weight: 800; letter-spacing: 1.6px; }
+.status-pill { padding: 8px 11px; border-radius: 999px; font-size: 11px; font-weight: 800; white-space: nowrap; }
+.status-pill.is-live { color: #176b3b; background: #e0f5e7; }
+.status-pill.is-done { color: #176b3b; background: #d7f3df; }
+.status-pill.is-cancelled { color: #a12d2d; background: #ffe4e4; }
+.tracking-timeline { position: relative; display: grid; gap: 0; padding: 3px 0 3px 2px; }
+.tracking-step { position: relative; display: flex; align-items: flex-start; gap: 13px; min-height: 63px; color: #87948a; }
+.tracking-step:not(:last-child)::after { content: ""; position: absolute; left: 15px; top: 33px; width: 2px; height: 30px; background: #d8e3d9; }
+.tracking-step.completed:not(:last-child)::after { background: #27804a; }
+.tracking-dot { z-index: 1; display: grid; place-items: center; flex: 0 0 32px; width: 32px; height: 32px; border: 2px solid #d4dfd5; border-radius: 50%; background: #fff; color: #839087; font-size: 12px; font-weight: 800; }
+.tracking-step.completed .tracking-dot { border-color: #27804a; background: #27804a; color: #fff; }
+.tracking-step.current .tracking-dot { box-shadow: 0 0 0 5px #dff3e5; }
+.tracking-step-copy { display: grid; gap: 3px; padding-top: 1px; }
+.tracking-step-copy strong { color: #34473a; font-size: 14px; }
+.tracking-step.completed .tracking-step-copy strong { color: #176b3b; }
+.tracking-step-copy small { color: #87948a; font-size: 11px; }
+.tracking-live-note { margin: 14px 0 0 !important; color: #27804a !important; font-size: 12px; text-align: center; }
+@media (max-width: 750px) {
+  .modal-backdrop { align-items: flex-end; padding: 8px; }
+  .modal { width: 100%; max-width: 100% !important; max-height: 94dvh !important; overflow-y: auto; padding: 24px 17px; border-radius: 22px 22px 14px 14px; }
+  .navbar nav { overflow-x: auto; justify-content: flex-start; padding: 4px 0 8px; white-space: nowrap; }
+  .tracking-card { padding: 15px; border-radius: 16px; }
+  .tracking-heading { align-items: flex-start; flex-direction: column; }
+  .hero { min-height: auto; padding: 48px 6%; }
+  .custom-section { margin-left: 4%; margin-right: 4%; padding: 22px 17px; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; } }
