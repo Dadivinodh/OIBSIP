@@ -79,7 +79,7 @@ const orderSchema = new mongoose.Schema(
 
     deliveryAddress: {
       type: String,
-      required: true
+      default: ""
     }
   },
   {
