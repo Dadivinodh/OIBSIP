@@ -16,20 +16,14 @@ router.get("/", async (req, res) => {
       secondaryColor: settings.secondaryColor,
       heroTitle: settings.heroTitle,
       heroSubtitle: settings.heroSubtitle,
-      menuTitle: settings.menuTitle,
-      menuSubtitle: settings.menuSubtitle,
-      customTitle: settings.customTitle,
-      customSubtitle: settings.customSubtitle,
-      loginTitle: settings.loginTitle,
-      loginSubtitle: settings.loginSubtitle,
-      registerTitle: settings.registerTitle,
-      registerSubtitle: settings.registerSubtitle,
       heroImage: settings.heroImage,
       contactEmail: settings.contactEmail,
       contactPhone: settings.contactPhone,
       address: settings.address,
       aboutText: settings.aboutText,
       socialLinks: settings.socialLinks,
+      audioSounds: settings.audioSounds || {},
+      audioVolume: settings.audioVolume ?? 0.65,
       maintenanceMode: settings.maintenanceMode
     });
   } catch (error) {
