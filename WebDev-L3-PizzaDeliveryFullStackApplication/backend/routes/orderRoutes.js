@@ -4,6 +4,7 @@ const mongoose = require("mongoose");
 
 const Order = require("../models/Order");
 const Pizza = require("../models/Pizza");
+const Inventory = require("../models/Inventory");
 const { protect } = require("../middleware/auth");
 
 const router = express.Router();
@@ -72,6 +73,8 @@ router.post("/", protect, async (req, res) => {
 
     let totalAmount = 0;
     const orderItems = [];
+    const regularRequirements = new Map();
+    const ingredientRequirements = new Map();
 
     for (const item of items) {
       const quantity = Number(item.quantity);
@@ -150,6 +153,17 @@ router.post("/", protect, async (req, res) => {
             0
           );
 
+        const selectedIngredients = [
+          { name: selected.base, category: "base" },
+          { name: selected.sauce, category: "sauce" },
+          { name: selected.cheese, category: "cheese" },
+          ...uniqueVegetables.map(name => ({ name, category: "vegetable" }))
+        ];
+        for (const ingredient of selectedIngredients) {
+          const key = `${ingredient.category}:${ingredient.name}`;
+          ingredientRequirements.set(key, (ingredientRequirements.get(key) || 0) + quantity);
+        }
+
         name = "Custom Pizza";
 
         customization = {
@@ -177,6 +191,11 @@ router.post("/", protect, async (req, res) => {
           });
         }
 
+        const alreadyRequested = regularRequirements.get(String(pizza._id)) || 0;
+        if (pizza.stockQuantity < alreadyRequested + quantity) {
+          return res.status(409).json({ message: `Only ${pizza.stockQuantity} ${pizza.name} pizza(s) are currently available.` });
+        }
+        regularRequirements.set(String(pizza._id), alreadyRequested + quantity);
         pizzaId = pizza._id;
         name = pizza.name;
         price = pizza.price;
@@ -191,6 +210,15 @@ router.post("/", protect, async (req, res) => {
         price,
         customization
       });
+    }
+
+    for (const [key, needed] of ingredientRequirements) {
+      const [category, ...parts] = key.split(":");
+      const name = parts.join(":");
+      const stock = await Inventory.findOne({ name, category });
+      if (!stock || stock.quantity < needed) {
+        return res.status(409).json({ message: `Insufficient configured stock for ${name}. Please contact the store.` });
+      }
     }
 
     const order = await Order.create({
