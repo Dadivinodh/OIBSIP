@@ -818,8 +818,9 @@ export default function App() {
 
       {/* CUSTOMER ORDER HISTORY AND TRACKING */}
       {showOrders && (
-        <div className="modal-backdrop">
+        <div className="modal-backdrop" onClick={() => setShowOrders(false)}>
           <div
+            onClick={(e) => e.stopPropagation()}
             className="modal builder-modal"
             style={{
               maxWidth: "650px",
@@ -827,6 +828,7 @@ export default function App() {
               overflowY: "auto"
             }}
           >
+            <button type="button" className="modal-back-button" onClick={() => setShowOrders(false)}>← Back to menu</button>
             <button
               className="close-button"
               onClick={() => setShowOrders(false)}
@@ -974,8 +976,9 @@ export default function App() {
 
       {/* CUSTOM PIZZA BUILDER */}
       {showBuilder && (
-        <div className="modal-backdrop">
+        <div className="modal-backdrop" onClick={() => setShowBuilder(false)}>
           <div
+            onClick={(e) => e.stopPropagation()}
             className="modal"
             style={{
               maxWidth: "650px",
@@ -983,6 +986,7 @@ export default function App() {
               overflowY: "auto"
             }}
           >
+            <button type="button" className="modal-back-button" onClick={() => setShowBuilder(false)}>← Back to menu</button>
             <button
               className="close-button"
               onClick={() => setShowBuilder(false)}
@@ -1110,8 +1114,9 @@ export default function App() {
 
       {/* SHOPPING CART AND CHECKOUT */}
       {showCart && (
-        <div className="modal-backdrop">
+        <div className="modal-backdrop" onClick={() => setShowCart(false)}>
           <div
+            onClick={(e) => e.stopPropagation()}
             className="modal checkout-modal"
             style={{
               maxWidth: "600px",
@@ -1119,6 +1124,7 @@ export default function App() {
               overflowY: "auto"
             }}
           >
+            <button type="button" className="modal-back-button" onClick={() => setShowCart(false)}>← Back to menu</button>
             <button
               className="close-button"
               onClick={() => setShowCart(false)}
@@ -1255,8 +1261,9 @@ export default function App() {
 
       {/* LOGIN AND REGISTRATION */}
       {showLogin && (
-        <div className="modal-backdrop auth-backdrop">
-          <div className="modal auth-modal">
+        <div className="modal-backdrop auth-backdrop" onClick={() => setShowLogin(false)}>
+          <div className="modal auth-modal" onClick={(e) => e.stopPropagation()}>
+            <button type="button" className="modal-back-button" onClick={() => setShowLogin(false)}>← Back</button>
             <button
               className="close-button"
               onClick={() => setShowLogin(false)}
