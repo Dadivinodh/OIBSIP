@@ -269,7 +269,7 @@ router.post("/verify", protect, async (req, res) => {
     const io = req.app.get("io");
 
     if (io) {
-      io.emit("order-updated", updatedOrder);
+      io.to(`order-${updatedOrder._id}`).emit("order-updated", updatedOrder);
     }
 
     res.json({
