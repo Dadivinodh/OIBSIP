@@ -11,7 +11,6 @@ const Pizza = require("../models/Pizza");
 const User = require("../models/User");
 const Coupon = require("../models/Coupon");
 const WebsiteSettings = require("../models/WebsiteSettings");
-const sendLowStockAlerts = require("../utils/lowStockAlerts");
 const Razorpay = require("razorpay");
 const multer = require("multer");
 const path = require("path");
@@ -20,7 +19,13 @@ const fs = require("fs");
 const uploadDir = path.join(__dirname, "..", "uploads");
 fs.mkdirSync(uploadDir, { recursive: true });
 const upload = multer({
-  storage: multer.memoryStorage(),
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, uploadDir),
+    filename: (_req, file, cb) => {
+      const ext = path.extname(file.originalname).toLowerCase().replace(/[^.a-z0-9]/g, "");
+      cb(null, `${Date.now()}-${require("crypto").randomBytes(6).toString("hex")}${ext}`);
+    }
+  }),
   limits: { fileSize: 15 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
     const ok = file.mimetype.startsWith("image/") || file.mimetype.startsWith("audio/");
@@ -37,34 +42,10 @@ router.post("/upload", (req, res, next) => {
     if (err) return res.status(400).json({ message: err.message || "Upload failed." });
     next();
   });
-}, async (req, res) => {
-  try {
-    if (!req.file) return res.status(400).json({ message: "Choose a file to upload." });
-    const ext = path.extname(req.file.originalname).toLowerCase().replace(/[^.a-z0-9]/g, "") || (req.file.mimetype.startsWith("image/") ? ".jpg" : ".mp3");
-    const filename = `${Date.now()}-${require("crypto").randomBytes(8).toString("hex")}${ext}`;
-    const supabaseUrl = process.env.SUPABASE_URL?.replace(/\/$/, "");
-    const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-    const bucket = process.env.SUPABASE_BUCKET || "pizzahub-media";
-    if (supabaseUrl && supabaseKey) {
-      const objectPath = `pizzahub/${filename}`;
-      const response = await fetch(`${supabaseUrl}/storage/v1/object/${encodeURIComponent(bucket)}/${objectPath}`, {
-        method: "POST",
-        headers: { apikey: supabaseKey, Authorization: `Bearer ${supabaseKey}`, "Content-Type": req.file.mimetype, "x-upsert": "true" },
-        body: req.file.buffer
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.message || result.error || "Supabase upload failed. Check bucket permissions and allowed MIME types.");
-      const url = `${supabaseUrl}/storage/v1/object/public/${encodeURIComponent(bucket)}/${objectPath}`;
-      return res.status(201).json({ message: "Upload successful", url, filename });
-    }
-    const localPath = path.join(uploadDir, filename);
-    await fs.promises.writeFile(localPath, req.file.buffer);
-    const url = `${req.protocol}://${req.get("host")}/uploads/${filename}`;
-    return res.status(201).json({ message: "Upload successful (local storage fallback)", url, filename, storage: "local" });
-  } catch (error) {
-    console.error("Admin upload failed:", error.message);
-    return res.status(500).json({ message: error.message || "Upload failed." });
-  }
+}, (req, res) => {
+  if (!req.file) return res.status(400).json({ message: "Choose a file to upload." });
+  const url = `${req.protocol}://${req.get("host")}/uploads/${req.file.filename}`;
+  res.status(201).json({ message: "Upload successful", url, filename: req.file.filename });
 });
 
 // ===============================
@@ -93,14 +74,9 @@ router.post("/pizzas", async (req, res) => {
     }
 
     const numericPrice = Number(price);
-    const numericStock = stockQuantity === undefined ? 100 : Number(stockQuantity);
-    const numericThreshold = lowStockThreshold === undefined ? 5 : Number(lowStockThreshold);
 
     if (!Number.isFinite(numericPrice) || numericPrice < 0) {
       return res.status(400).json({ message: "Invalid pizza price" });
-    }
-    if (!Number.isInteger(numericStock) || numericStock < 0 || !Number.isInteger(numericThreshold) || numericThreshold < 0) {
-      return res.status(400).json({ message: "Stock and low-stock threshold must be whole numbers of zero or more." });
     }
 
     const pizza = await Pizza.create({
@@ -110,11 +86,10 @@ router.post("/pizzas", async (req, res) => {
       price: numericPrice,
       category: category.trim(),
       available: available !== false,
-      stockQuantity: numericStock,
-      lowStockThreshold: numericThreshold
+      ...(stockQuantity !== undefined ? { stockQuantity: Number(stockQuantity) } : {}),
+      ...(lowStockThreshold !== undefined ? { lowStockThreshold: Number(lowStockThreshold) } : {})
     });
 
-    await sendLowStockAlerts();
     res.status(201).json({
       message: "Pizza added successfully",
       pizza
@@ -168,14 +143,15 @@ router.put("/pizzas/:id", async (req, res) => {
     }
 
     if (stockQuantity !== undefined) {
-      if (!Number.isInteger(Number(stockQuantity)) || Number(stockQuantity) < 0) return res.status(400).json({ message: "Invalid stock quantity" });
-      updates.stockQuantity = Number(stockQuantity);
-      updates.lowStockAlertSent = false;
+      const value = Number(stockQuantity);
+      if (!Number.isInteger(value) || value < 0) return res.status(400).json({ message: "Stock quantity must be a non-negative whole number" });
+      updates.stockQuantity = value;
     }
+
     if (lowStockThreshold !== undefined) {
-      if (!Number.isInteger(Number(lowStockThreshold)) || Number(lowStockThreshold) < 0) return res.status(400).json({ message: "Invalid low-stock threshold" });
-      updates.lowStockThreshold = Number(lowStockThreshold);
-      updates.lowStockAlertSent = false;
+      const value = Number(lowStockThreshold);
+      if (!Number.isInteger(value) || value < 0) return res.status(400).json({ message: "Low-stock threshold must be a non-negative whole number" });
+      updates.lowStockThreshold = value;
     }
 
     if (available !== undefined) {
@@ -195,7 +171,6 @@ router.put("/pizzas/:id", async (req, res) => {
       return res.status(404).json({ message: "Pizza not found" });
     }
 
-    await sendLowStockAlerts();
     res.json({
       message: "Pizza updated successfully",
       pizza
@@ -308,7 +283,7 @@ router.get("/inventory", async (req, res) => {
 // Add or update ingredient stock
 router.post("/inventory", async (req, res) => {
   try {
-    const { name, category, quantity, unit, lowStockThreshold, image } = req.body;
+    const { name, category, quantity, unit, lowStockThreshold } = req.body;
 
     if (!name || !category || quantity === undefined) {
       return res.status(400).json({
@@ -322,15 +297,12 @@ router.post("/inventory", async (req, res) => {
         $set: {
           quantity,
           unit,
-          lowStockThreshold,
-          ...(image !== undefined ? { image } : {}),
-          lowStockAlertSent: false
+          lowStockThreshold
         }
       },
       { new: true, upsert: true, runValidators: true }
     );
 
-    await sendLowStockAlerts();
     res.json({
       message: "Inventory updated successfully",
       item
