@@ -285,6 +285,8 @@ router.put("/settings", async (req, res) => {
     const allowed = [
       "siteName", "tagline", "logoUrl", "faviconUrl", "primaryColor",
       "secondaryColor", "heroTitle", "heroSubtitle", "heroImage",
+      "menuTitle", "menuSubtitle", "customTitle", "customSubtitle",
+      "loginTitle", "loginSubtitle", "registerTitle", "registerSubtitle",
       "contactEmail", "contactPhone", "address", "aboutText",
       "socialLinks", "maintenanceMode"
     ];
