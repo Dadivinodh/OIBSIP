@@ -7,6 +7,8 @@ const crypto = require("crypto");
 const { protect } = require("../middleware/auth");
 const Order = require("../models/Order");
 const Inventory = require("../models/Inventory");
+const Pizza = require("../models/Pizza");
+const sendLowStockAlerts = require("../utils/lowStockAlerts");
 
 const razorpay =
   process.env.RAZORPAY_KEY_ID &&
@@ -51,6 +53,19 @@ router.post("/create-order", protect, async (req, res) => {
       });
     }
 
+    // Check regular pizza stock before opening checkout.
+    const requiredPizzas = new Map();
+    for (const item of order.items) {
+      if (!item.pizza) continue;
+      requiredPizzas.set(String(item.pizza), (requiredPizzas.get(String(item.pizza)) || 0) + item.quantity);
+    }
+    for (const [pizzaId, needed] of requiredPizzas) {
+      const menuPizza = await Pizza.findById(pizzaId);
+      if (!menuPizza || !menuPizza.available || menuPizza.stockQuantity < needed) {
+        return res.status(409).json({ message: `Insufficient stock for ${menuPizza?.name || "a selected pizza"}. Please update your cart.` });
+      }
+    }
+
     // Check configured custom-pizza stock before opening checkout.
     const requiredStock = new Map();
     for (const item of order.items) {
@@ -70,9 +85,9 @@ router.post("/create-order", protect, async (req, res) => {
       const [category, ...nameParts] = key.split(":");
       const name = nameParts.join(":");
       const stock = await Inventory.findOne({ name, category });
-      if (stock && stock.quantity < needed) {
+      if (!stock || stock.quantity < needed) {
         return res.status(409).json({
-          message: `Insufficient stock for ${name}. Please contact the store or adjust your custom pizza.`
+          message: `Insufficient or unconfigured stock for ${name}. Please contact the store or adjust your custom pizza.`
         });
       }
     }
@@ -222,6 +237,19 @@ router.post("/verify", protect, async (req, res) => {
         if (!freshOrder) throw new Error("Order no longer exists");
         if (freshOrder.paymentStatus === "paid") return;
 
+        const regularTotals = new Map();
+        for (const item of freshOrder.items) {
+          if (item.pizza) regularTotals.set(String(item.pizza), (regularTotals.get(String(item.pizza)) || 0) + item.quantity);
+        }
+        for (const [pizzaId, quantity] of regularTotals) {
+          const result = await Pizza.updateOne(
+            { _id: pizzaId, available: true, stockQuantity: { $gte: quantity } },
+            { $inc: { stockQuantity: -quantity } },
+            { session }
+          );
+          if (result.modifiedCount !== 1) throw new Error("Insufficient stock for a regular menu pizza");
+        }
+
         for (const item of freshOrder.items) {
           if (!item.customization || !item.customization.base) continue;
 
@@ -238,7 +266,7 @@ router.post("/verify", protect, async (req, res) => {
               category: ingredient.category
             }).session(session);
 
-            if (!configured) continue;
+            if (!configured) throw new Error(`Stock is not configured for ${ingredient.name}`);
 
             const result = await Inventory.updateOne(
               {
@@ -260,11 +288,25 @@ router.post("/verify", protect, async (req, res) => {
         freshOrder.orderStatus = "Order Received";
         await freshOrder.save({ session });
       });
+    } catch (stockError) {
+      const stockProblem = /Insufficient stock|Stock is not configured/i.test(stockError.message || "");
+      if (stockProblem) {
+        try {
+          await razorpay.payments.refund(razorpay_payment_id);
+          await Order.findByIdAndUpdate(order._id, { paymentStatus: "refunded", orderStatus: "Cancelled" });
+          return res.status(409).json({ message: "Stock changed during checkout. Your payment has been sent for refund; please place a new order." });
+        } catch (refundError) {
+          console.error("Automatic refund failed:", refundError.message);
+          return res.status(502).json({ message: "Stock was unavailable after payment capture. Please contact the store with your payment ID for a refund." });
+        }
+      }
+      throw stockError;
     } finally {
       await session.endSession();
     }
 
     const updatedOrder = await Order.findById(order._id);
+    await sendLowStockAlerts();
 
     const io = req.app.get("io");
 
