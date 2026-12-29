@@ -10,14 +10,6 @@ const websiteSettingsSchema = new mongoose.Schema({
   secondaryColor: { type: String, default: "#242424" },
   heroTitle: { type: String, default: "Hot, fresh pizza delivered to your door." },
   heroSubtitle: { type: String, default: "Build your perfect pizza today." },
-  menuTitle: { type: String, default: "Our Delicious Menu" },
-  menuSubtitle: { type: String, default: "Fresh flavours, delivered to your door." },
-  customTitle: { type: String, default: "Create Your Own Pizza" },
-  customSubtitle: { type: String, default: "Choose your base, sauce, cheese and vegetables." },
-  loginTitle: { type: String, default: "" },
-  loginSubtitle: { type: String, default: "" },
-  registerTitle: { type: String, default: "" },
-  registerSubtitle: { type: String, default: "" },
   heroImage: { type: String, default: "" },
   contactEmail: { type: String, default: "" },
   contactPhone: { type: String, default: "" },
@@ -28,6 +20,19 @@ const websiteSettingsSchema = new mongoose.Schema({
     facebook: { type: String, default: "" },
     youtube: { type: String, default: "" }
   },
+  audioSounds: {
+    buttonClick: { type: String, default: "" },
+    login: { type: String, default: "" },
+    register: { type: String, default: "" },
+    addToCart: { type: String, default: "" },
+    customPizza: { type: String, default: "" },
+    cartOpen: { type: String, default: "" },
+    checkout: { type: String, default: "" },
+    paymentSuccess: { type: String, default: "" },
+    orderUpdate: { type: String, default: "" },
+    notification: { type: String, default: "" }
+  },
+  audioVolume: { type: Number, default: 0.65, min: 0, max: 1 },
   maintenanceMode: { type: Boolean, default: false }
 }, { timestamps: true });
 
