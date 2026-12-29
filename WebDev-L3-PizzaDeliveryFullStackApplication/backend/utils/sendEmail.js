@@ -16,8 +16,8 @@ const sendEmail = async (options) => {
         },
         body: JSON.stringify({
           sender: {
-            name: "Pizza Delivery",
-            email: "dadivinodhanandh@gmail.com"
+            name: process.env.BREVO_SENDER_NAME || "PizzaHub",
+            email: process.env.BREVO_SENDER_EMAIL || "dadivinodhanandh@gmail.com"
           },
           to: [
             {
