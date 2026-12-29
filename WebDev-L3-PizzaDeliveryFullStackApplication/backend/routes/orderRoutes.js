@@ -54,15 +54,11 @@ router.post("/", protect, async (req, res) => {
       });
     }
 
-    if (!deliveryAddress ||
-        typeof deliveryAddress !== "string" ||
-        !deliveryAddress.trim()) {
-      return res.status(400).json({
-        message: "Delivery address is required."
-      });
-    }
+    const safeDeliveryAddress = typeof deliveryAddress === "string"
+      ? deliveryAddress.trim()
+      : "";
 
-    if (deliveryAddress.trim().length > 500) {
+    if (safeDeliveryAddress.length > 500) {
       return res.status(400).json({
         message: "Delivery address is too long."
       });
@@ -201,7 +197,7 @@ router.post("/", protect, async (req, res) => {
       user: req.user._id,
       items: orderItems,
       totalAmount,
-      deliveryAddress: deliveryAddress.trim(),
+      deliveryAddress: safeDeliveryAddress,
       paymentStatus: "pending",
       orderStatus: "Order Received"
     });
