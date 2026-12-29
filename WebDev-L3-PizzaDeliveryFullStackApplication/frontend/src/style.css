@@ -479,3 +479,17 @@ footer { color: #66806d; background: #edf5ed; padding-bottom: 110px; }
 .modal-backdrop { cursor: pointer; }
 .modal-backdrop > .modal { cursor: default; }
 @media (max-width: 700px) { .modal-back-button { min-height: 42px; margin-bottom: 12px; } }
+
+
+/* Admin-managed media and public footer */
+.brand-logo { width: 38px; height: 38px; object-fit: contain; vertical-align: middle; border-radius: 8px; }
+.hero-image { width: min(42vw, 440px); max-height: 360px; object-fit: cover; border-radius: 28px; filter: drop-shadow(0 18px 28px #0006); }
+.pizza-image { height: 190px; display: grid; place-items: center; overflow: hidden; }
+.pizza-image img { width: 100%; height: 100%; object-fit: cover; border-radius: 14px; }
+.pizza-image span { font-size: 100px; }
+.site-footer { padding: 28px 8%; text-align: center; }
+.footer-about { max-width: 760px; margin: 12px auto; line-height: 1.7; }
+.footer-contact { opacity: .8; font-size: 13px; }
+.footer-socials { display: flex; justify-content: center; flex-wrap: wrap; gap: 16px; margin: 14px 0; }
+.footer-socials a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 700px) { .hero-image { width: min(80vw, 360px); max-height: 240px; } .pizza-image { height: 165px; } }
