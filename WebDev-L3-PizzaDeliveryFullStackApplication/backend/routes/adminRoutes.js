@@ -209,7 +209,7 @@ router.patch("/orders/:id/status", async (req, res) => {
 
     const io = req.app.get("io");
     if (io) {
-      io.emit("order-updated", order);
+      io.to(`order-${order._id}`).emit("order-updated", order);
     }
 
     res.json({
