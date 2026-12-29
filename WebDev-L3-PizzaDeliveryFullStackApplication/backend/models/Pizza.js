@@ -30,9 +30,9 @@ const pizzaSchema = new mongoose.Schema(
       type: Boolean,
       default: true
     },
-    stockQuantity: { type: Number, default: 100, min: 0 },
-    lowStockThreshold: { type: Number, default: 5, min: 0 },
-    lowStockAlertSent: { type: Boolean, default: false }
+    // Separate finished-pizza stock, independent from custom ingredients.
+    stockQuantity: { type: Number, min: 0, default: 100 },
+    lowStockThreshold: { type: Number, min: 0, default: 10 }
   },
   { timestamps: true }
 );
