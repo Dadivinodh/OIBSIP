@@ -60,7 +60,7 @@ const loadRazorpay = () =>
 
 export default function App() {
   const [pizzas, setPizzas] = useState([]);
-  const [websiteSettings, setWebsiteSettings] = useState({ siteName: "PizzaHub", tagline: "Fresh pizza, delivered with love.", maintenanceMode: false });
+  const [websiteSettings, setWebsiteSettings] = useState({ siteName: "PizzaHub", tagline: "Fresh pizza, delivered with love.", audioSounds: {}, audioVolume: 0.65, maintenanceMode: false });
   const [cart, setCart] = useState([]);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All");
@@ -105,18 +105,20 @@ export default function App() {
     }
   });
 
+  const playSound = (key) => {
+    const url = websiteSettings.audioSounds?.[key] || websiteSettings.audioSounds?.buttonClick;
+    if (!url) return;
+    try {
+      const audio = new Audio(url);
+      audio.volume = Math.max(0, Math.min(1, Number(websiteSettings.audioVolume ?? 0.65)));
+      audio.play().catch(() => {}); // Browsers may block sound until the customer interacts.
+    } catch { /* Audio is optional; never interrupt ordering if playback fails. */ }
+  };
+
   // LIVE ORDER TRACKING: authenticated Socket.IO rooms plus a polling fallback.
   useEffect(() => {
     const token = localStorage.getItem("token");
     if (!token || !loggedInUser) return;
-
-    const refresh = async () => {
-      try {
-        const response = await API.get("/orders/my-orders", { headers: authHeaders() });
-        setMyOrders(response.data.orders || []);
-      } catch { /* Keep the last known status while offline. */ }
-    };
-    refresh();
 
     const socketOrigin = new URL(API.defaults.baseURL).origin;
     const socket = io(socketOrigin, {
@@ -129,19 +131,36 @@ export default function App() {
     });
 
     socket.on("order-updated", (updatedOrder) => {
+      playSound("orderUpdate");
       setMyOrders((current) => current.map((order) =>
         order._id === updatedOrder._id ? { ...order, ...updatedOrder } : order
       ));
     });
 
     // Fallback keeps status fresh if a mobile connection temporarily drops.
+    const refresh = async () => {
+      try {
+        const response = await API.get("/orders/my-orders", { headers: authHeaders() });
+        setMyOrders(response.data.orders || []);
+      } catch { /* Keep the last known status while offline. */ }
+    };
     const timer = window.setInterval(refresh, 20000);
 
     return () => {
       window.clearInterval(timer);
       socket.disconnect();
     };
-  }, [loggedInUser, myOrders.map((order) => order._id).join(",")]);
+  }, [loggedInUser, myOrders.map((order) => order._id).join(","), websiteSettings.audioSounds, websiteSettings.audioVolume]);
+
+  useEffect(() => {
+    if (window.location.pathname.startsWith("/admin")) return;
+    const handleAudioClick = (event) => {
+      const target = event.target.closest?.("button, [data-audio]");
+      if (target) playSound(target.dataset.audio || "buttonClick");
+    };
+    document.addEventListener("click", handleAudioClick);
+    return () => document.removeEventListener("click", handleAudioClick);
+  }, [websiteSettings.audioSounds, websiteSettings.audioVolume]);
 
   // LOAD PUBLIC WEBSITE SETTINGS
   useEffect(() => {
@@ -151,9 +170,8 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    document.documentElement.style.setProperty("--brand-primary", websiteSettings.primaryColor || "#e85d04");
-    document.documentElement.style.setProperty("--brand-secondary", websiteSettings.secondaryColor || "#242424");
-  }, [websiteSettings.primaryColor, websiteSettings.secondaryColor]);
+    if (authMessage || checkoutMessage) playSound("notification");
+  }, [authMessage, checkoutMessage]);
 
   // LOAD PIZZAS
   useEffect(() => {
@@ -466,6 +484,11 @@ export default function App() {
       return;
     }
 
+    if (!deliveryAddress.trim()) {
+      setCheckoutError("Please enter your delivery address.");
+      return;
+    }
+
     if (cart.length === 0) {
       setCheckoutError("Your cart is empty.");
       return;
@@ -563,18 +586,8 @@ export default function App() {
             setCart([]);
             setDeliveryAddress("");
             setShowCart(false);
-            if (verifyResponse.data.order) {
-              setMyOrders((current) => [
-                verifyResponse.data.order,
-                ...current.filter((item) => item._id !== verifyResponse.data.order._id)
-              ]);
-            } else {
-              try {
-                const latest = await API.get("/orders/my-orders", { headers: authHeaders() });
-                setMyOrders(latest.data.orders || []);
-              } catch { /* The next order refresh will load it. */ }
-            }
 
+            playSound("paymentSuccess");
             setCheckoutMessage(
               `Payment successful! Your order ${savedOrder._id} is confirmed.`
             );
@@ -659,6 +672,7 @@ export default function App() {
 
               <button
                 className="login-button"
+                data-audio="orderUpdate"
                 onClick={loadMyOrders}
               >
                 My Orders
@@ -671,6 +685,7 @@ export default function App() {
           ) : (
             <button
               className="login-button"
+              data-audio="login"
               onClick={() => openAuth("login")}
             >
               Login / Register
@@ -679,6 +694,7 @@ export default function App() {
 
           <button
             className="login-button"
+            data-audio="cartOpen"
             onClick={() => setShowCart(true)}
           >
             🛒 Cart ({totalItems})
@@ -694,10 +710,15 @@ export default function App() {
               FRESHLY BAKED • ALWAYS DELICIOUS
             </p>
 
-            <h1>{websiteSettings.heroTitle || "Happiness is a slice of pizza."}</h1>
+            <h1>
+              Happiness is
+              <br />
+              <span>a slice of pizza.</span>
+            </h1>
 
             <p className="hero-description">
-              {websiteSettings.heroSubtitle || "Discover delicious pizzas, choose your favourite and enjoy every bite."}
+              Discover delicious pizzas, choose your favourite
+              and enjoy every bite.
             </p>
 
             <a className="primary-button" href="#menu">
@@ -712,8 +733,8 @@ export default function App() {
         <section className="menu-section" id="menu">
           <div className="section-heading">
             <p className="eyebrow">MADE WITH LOVE</p>
-            <h2>{websiteSettings.menuTitle || "Our Delicious Menu"}</h2>
-            <p>{websiteSettings.menuSubtitle || "Fresh flavours, delivered to your door."}</p>
+            <h2>Our Delicious Menu</h2>
+            <p>Fresh flavours, delivered to your door.</p>
           </div>
 
           <input
@@ -755,15 +776,9 @@ export default function App() {
                 <div className="pizza-card-bottom">
                   <strong>₹{pizza.price}</strong>
 
-                  {cart.find((item) => item.cartId === pizza._id) ? (
-                    <div className="menu-quantity" aria-label={`Quantity of ${pizza.name}`}>
-                      <button type="button" onClick={() => changeQuantity(pizza._id, -1)} aria-label="Decrease quantity">−</button>
-                      <strong>{cart.find((item) => item.cartId === pizza._id).quantity}</strong>
-                      <button type="button" onClick={() => addToCart(pizza)} aria-label="Increase quantity">+</button>
-                    </div>
-                  ) : (
-                    <button onClick={() => addToCart(pizza)}>Add +</button>
-                  )}
+                  <button data-audio="addToCart" onClick={() => addToCart(pizza)}>
+                    Add +
+                  </button>
                 </div>
               </article>
             ))}
@@ -775,40 +790,19 @@ export default function App() {
           <div>
             <p className="eyebrow">YOUR PIZZA, YOUR RULES</p>
 
-            <h2>{websiteSettings.customTitle || "Create Your Own Pizza"}</h2>
+            <h2>Create Your Own Pizza</h2>
 
-            <p>{websiteSettings.customSubtitle || "Choose your base, sauce, cheese and vegetables. Build a pizza that is completely yours."}</p>
+            <p>
+              Choose your base, sauce, cheese and vegetables.
+              Build a pizza that is completely yours.
+            </p>
           </div>
 
-          <button onClick={() => setShowBuilder(true)}>
+          <button data-audio="customPizza" onClick={() => setShowBuilder(true)}>
             Start Building →
           </button>
         </section>
       </main>
-
-      {/* ALWAYS-VISIBLE CART / ORDER STATUS BAR */}
-      <div className="bottom-order-dock">
-        {totalItems > 0 ? (
-          <button className="dock-main" onClick={() => setShowCart(true)}>
-            <span className="dock-icon">🛒</span>
-            <span className="dock-copy"><strong>{totalItems} item{totalItems === 1 ? "" : "s"} in your cart</strong><small>Tap to review and checkout</small></span>
-            <strong className="dock-total">₹{totalPrice}</strong>
-            <span className="dock-action">View cart →</span>
-          </button>
-        ) : myOrders.length > 0 ? (
-          <button className="dock-main" onClick={() => setShowOrders(true)}>
-            <span className="dock-icon">📦</span>
-            <span className="dock-copy"><strong>Latest order · {myOrders[0].orderStatus || "Order Received"}</strong><small>Payment: {myOrders[0].paymentStatus || "pending"}</small></span>
-            <span className="dock-action">Track order →</span>
-          </button>
-        ) : (
-          <button className="dock-main dock-empty" onClick={() => setShowCart(true)}>
-            <span className="dock-icon">🛍️</span>
-            <span className="dock-copy"><strong>Your cart is ready</strong><small>Add your favourite pizza to get started</small></span>
-            <span className="dock-action">Explore menu →</span>
-          </button>
-        )}
-      </div>
 
       {/* FOOTER */}
       <footer>
@@ -818,17 +812,15 @@ export default function App() {
 
       {/* CUSTOMER ORDER HISTORY AND TRACKING */}
       {showOrders && (
-        <div className="modal-backdrop" onClick={() => setShowOrders(false)}>
+        <div className="modal-backdrop">
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="modal builder-modal"
+            className="modal"
             style={{
               maxWidth: "650px",
               maxHeight: "90vh",
               overflowY: "auto"
             }}
           >
-            <button type="button" className="modal-back-button" onClick={() => setShowOrders(false)}>← Back to menu</button>
             <button
               className="close-button"
               onClick={() => setShowOrders(false)}
@@ -976,9 +968,8 @@ export default function App() {
 
       {/* CUSTOM PIZZA BUILDER */}
       {showBuilder && (
-        <div className="modal-backdrop" onClick={() => setShowBuilder(false)}>
+        <div className="modal-backdrop">
           <div
-            onClick={(e) => e.stopPropagation()}
             className="modal"
             style={{
               maxWidth: "650px",
@@ -986,7 +977,6 @@ export default function App() {
               overflowY: "auto"
             }}
           >
-            <button type="button" className="modal-back-button" onClick={() => setShowBuilder(false)}>← Back to menu</button>
             <button
               className="close-button"
               onClick={() => setShowBuilder(false)}
@@ -1003,7 +993,10 @@ export default function App() {
             {bases.map((item) => (
               <label
                 key={item.name}
-                className="builder-option"
+                style={{
+                  display: "block",
+                  margin: "10px 0"
+                }}
               >
                 <input
                   type="radio"
@@ -1022,7 +1015,10 @@ export default function App() {
             {sauces.map((item) => (
               <label
                 key={item.name}
-                className="builder-option"
+                style={{
+                  display: "block",
+                  margin: "10px 0"
+                }}
               >
                 <input
                   type="radio"
@@ -1041,7 +1037,10 @@ export default function App() {
             {cheeses.map((item) => (
               <label
                 key={item.name}
-                className="builder-option"
+                style={{
+                  display: "block",
+                  margin: "10px 0"
+                }}
               >
                 <input
                   type="radio"
@@ -1062,7 +1061,10 @@ export default function App() {
             {vegetables.map((item) => (
               <label
                 key={item.name}
-                className="builder-option"
+                style={{
+                  display: "block",
+                  margin: "10px 0"
+                }}
               >
                 <input
                   type="checkbox"
@@ -1114,17 +1116,15 @@ export default function App() {
 
       {/* SHOPPING CART AND CHECKOUT */}
       {showCart && (
-        <div className="modal-backdrop" onClick={() => setShowCart(false)}>
+        <div className="modal-backdrop">
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="modal checkout-modal"
+            className="modal"
             style={{
               maxWidth: "600px",
               maxHeight: "90vh",
               overflowY: "auto"
             }}
           >
-            <button type="button" className="modal-back-button" onClick={() => setShowCart(false)}>← Back to menu</button>
             <button
               className="close-button"
               onClick={() => setShowCart(false)}
@@ -1132,16 +1132,21 @@ export default function App() {
               ✕
             </button>
 
-            <p className="auth-eyebrow">YOUR ORDER</p>
             <h2>Your Shopping Cart 🛒</h2>
-            <p className="checkout-subtitle">Review your pizzas, add delivery details and complete your order securely.</p>
 
             {cart.length === 0 && (
               <p>Your cart is empty.</p>
             )}
 
             {cart.map((item) => (
-              <div key={item.cartId} className="checkout-line-item">
+              <div
+                key={item.cartId}
+                style={{
+                  marginBottom: "15px",
+                  paddingBottom: "12px",
+                  borderBottom: "1px solid #ddd"
+                }}
+              >
                 <h3>{item.name}</h3>
 
                 <p>
@@ -1192,12 +1197,12 @@ export default function App() {
                     margin: "15px 0 8px"
                   }}
                 >
-                  Delivery Address <span className="optional-label">Optional</span>
+                  Delivery Address
                 </label>
 
                 <textarea
                   id="delivery-address"
-                  placeholder="Add a delivery address (optional)"
+                  placeholder="Enter your complete delivery address..."
                   value={deliveryAddress}
                   onChange={(e) =>
                     setDeliveryAddress(e.target.value)
@@ -1231,6 +1236,7 @@ export default function App() {
                 )}
 
                 <button
+                  data-audio="checkout"
                   className="primary-button"
                   style={{
                     width: "100%",
@@ -1261,26 +1267,21 @@ export default function App() {
 
       {/* LOGIN AND REGISTRATION */}
       {showLogin && (
-        <div className="modal-backdrop auth-backdrop" onClick={() => setShowLogin(false)}>
-          <div className="modal auth-modal" onClick={(e) => e.stopPropagation()}>
-            <button type="button" className="modal-back-button" onClick={() => setShowLogin(false)}>← Back</button>
+        <div className="modal-backdrop">
+          <div className="modal">
             <button
               className="close-button"
               onClick={() => setShowLogin(false)}
             >
               ✕
             </button>
-            <div className="auth-brand-mark">🍕</div>
-            <p className="auth-eyebrow">{websiteSettings.siteName || "PizzaHub"} · FRESHLY MADE</p>
+
             <h2>
-              {authMode === "register" && (websiteSettings.registerTitle || "Create your account")}
-              {authMode === "login" && (websiteSettings.loginTitle || `Welcome back to ${websiteSettings.siteName || "PizzaHub"}`)}
+              {authMode === "register" && "Create Your Account"}
+              {authMode === "login" && `Welcome to ${websiteSettings.siteName || "PizzaHub"}!`}
               {authMode === "forgot" && "Forgot Password?"}
               {authMode === "reset" && "Create New Password"}
             </h2>
-            <p className="auth-intro">
-              {authMode === "register" ? (websiteSettings.registerSubtitle || "Join us and make your next meal special.") : authMode === "login" ? (websiteSettings.loginSubtitle || "Sign in to order your favourites and follow every delivery.") : "We'll help you get back into your account."}
-            </p>
 
             {authMessage && (
               <p style={{ color: "green" }}>
@@ -1294,7 +1295,7 @@ export default function App() {
               </p>
             )}
 
-            <form className="auth-form" onSubmit={handleAuth}>
+            <form onSubmit={handleAuth}>
               {authMode === "register" && (
                 <input
                   type="text"
@@ -1348,6 +1349,7 @@ export default function App() {
 
               <button
                 type="submit"
+                data-audio={authMode === "register" ? "register" : "login"}
                 className="primary-button"
                 disabled={authLoading}
               >
@@ -1368,6 +1370,7 @@ export default function App() {
                 <p>
                   Don't have an account?{" "}
                   <button
+                    data-audio="register"
                     onClick={() => openAuth("register")}
                   >
                     Register
