@@ -10,11 +10,13 @@ const { Server } = require("socket.io");
 const jwt = require("jsonwebtoken");
 const User = require("./models/User");
 const Order = require("./models/Order");
+const Pizza = require("./models/Pizza");
 
 const connectDB = require("./config/db");
 const cron = require("node-cron");
 const Inventory = require("./models/Inventory");
 const sendEmail = require("./utils/sendEmail");
+const sendLowStockAlerts = require("./utils/lowStockAlerts");
 
 const app = express();
 const server = http.createServer(app);
@@ -102,26 +104,16 @@ async function startServer() {
   try {
     await connectDB();
 
-    // Daily low-stock summary. Configure ADMIN_ALERT_EMAIL in Render.
+    // Add stock defaults to existing menu records created before inventory tracking.
+    await Pizza.updateMany(
+      { stockQuantity: { $exists: false } },
+      { $set: { stockQuantity: 100, lowStockThreshold: 5, lowStockAlertSent: false } }
+    );
+
+    // Daily retry/check for any low-stock items not yet alerted.
     cron.schedule("0 9 * * *", async () => {
-      try {
-        if (!process.env.ADMIN_ALERT_EMAIL) return;
-        const lowItems = await Inventory.find({
-          $expr: { $lte: ["$quantity", "$lowStockThreshold"] }
-        });
-        if (!lowItems.length) return;
-        const lines = lowItems.map(item =>
-          `${item.name} (${item.category}): ${item.quantity} ${item.unit}; threshold ${item.lowStockThreshold}`
-        ).join("\\n");
-        await sendEmail({
-          email: process.env.ADMIN_ALERT_EMAIL,
-          subject: "PizzaHub low-stock alert",
-          message: `The following ingredients are low in stock:\\n${lines}`
-        });
-        console.log("Low-stock email sent.");
-      } catch (error) {
-        console.error("Low-stock alert failed:", error.message);
-      }
+      try { await sendLowStockAlerts(); }
+      catch (error) { console.error("Low-stock alert failed:", error.message); }
     }, { timezone: "Asia/Kolkata" });
 
     server.listen(PORT, "0.0.0.0", () => {
