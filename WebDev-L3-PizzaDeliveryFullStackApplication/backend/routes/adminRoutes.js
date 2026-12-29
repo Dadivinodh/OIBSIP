@@ -12,9 +12,41 @@ const User = require("../models/User");
 const Coupon = require("../models/Coupon");
 const WebsiteSettings = require("../models/WebsiteSettings");
 const Razorpay = require("razorpay");
+const multer = require("multer");
+const path = require("path");
+const fs = require("fs");
+
+const uploadDir = path.join(__dirname, "..", "uploads");
+fs.mkdirSync(uploadDir, { recursive: true });
+const upload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, uploadDir),
+    filename: (_req, file, cb) => {
+      const ext = path.extname(file.originalname).toLowerCase().replace(/[^.a-z0-9]/g, "");
+      cb(null, `${Date.now()}-${require("crypto").randomBytes(6).toString("hex")}${ext}`);
+    }
+  }),
+  limits: { fileSize: 15 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const ok = file.mimetype.startsWith("image/") || file.mimetype.startsWith("audio/");
+    cb(ok ? null : new Error("Only image and audio files are allowed."), ok);
+  }
+});
 
 // All routes below require admin authorization
 router.use(protect, adminOnly);
+
+// Admin uploads image/audio files directly from the device.
+router.post("/upload", (req, res, next) => {
+  upload.single("file")(req, res, (err) => {
+    if (err) return res.status(400).json({ message: err.message || "Upload failed." });
+    next();
+  });
+}, (req, res) => {
+  if (!req.file) return res.status(400).json({ message: "Choose a file to upload." });
+  const url = `${req.protocol}://${req.get("host")}/uploads/${req.file.filename}`;
+  res.status(201).json({ message: "Upload successful", url, filename: req.file.filename });
+});
 
 // ===============================
 // PIZZA MENU MANAGEMENT
@@ -285,6 +317,8 @@ router.put("/settings", async (req, res) => {
     const allowed = [
       "siteName", "tagline", "logoUrl", "faviconUrl", "primaryColor",
       "secondaryColor", "heroTitle", "heroSubtitle", "heroImage",
+      "menuTitle", "menuSubtitle", "customTitle", "customSubtitle",
+      "loginTitle", "loginSubtitle", "registerTitle", "registerSubtitle",
       "contactEmail", "contactPhone", "address", "aboutText",
       "socialLinks", "audioSounds", "audioVolume", "maintenanceMode"
     ];
