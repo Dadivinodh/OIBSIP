@@ -6,6 +6,9 @@ const cors = require("cors");
 const helmet = require("helmet");
 const http = require("http");
 const { Server } = require("socket.io");
+const jwt = require("jsonwebtoken");
+const User = require("./models/User");
+const Order = require("./models/Order");
 
 const connectDB = require("./config/db");
 const cron = require("node-cron");
@@ -37,15 +40,31 @@ const io = new Server(server, {
 
 app.set("io", io);
 
+io.use(async (socket, next) => {
+  try {
+    const token = socket.handshake.auth?.token;
+    if (!token) return next(new Error("Authentication required"));
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const user = await User.findById(decoded.id);
+    if (!user || user.role !== "user" || user.isBlocked) {
+      return next(new Error("Customer access denied"));
+    }
+    socket.userId = String(user._id);
+    next();
+  } catch {
+    next(new Error("Invalid or expired session"));
+  }
+});
+
 io.on("connection", (socket) => {
-  console.log("Client connected:", socket.id);
-
-  socket.on("join-order", (orderId) => {
-    socket.join(`order-${orderId}`);
-  });
-
-  socket.on("disconnect", () => {
-    console.log("Client disconnected:", socket.id);
+  socket.on("join-order", async (orderId) => {
+    try {
+      if (!/^[a-f\d]{24}$/i.test(String(orderId))) return;
+      const ownsOrder = await Order.exists({ _id: orderId, user: socket.userId });
+      if (ownsOrder) socket.join(`order-${orderId}`);
+    } catch (error) {
+      console.error("Order room join failed:", error.message);
+    }
   });
 });
 
