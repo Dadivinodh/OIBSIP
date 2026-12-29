@@ -8,7 +8,7 @@ const router = express.Router();
 // GET ALL AVAILABLE PIZZAS
 router.get("/", async (req, res) => {
   try {
-    const pizzas = await Pizza.find({ available: true })
+    const pizzas = await Pizza.find({ available: true, $or: [{ stockQuantity: { $gt: 0 } }, { stockQuantity: { $exists: false } }] })
       .sort({ createdAt: -1 });
 
     res.json({
