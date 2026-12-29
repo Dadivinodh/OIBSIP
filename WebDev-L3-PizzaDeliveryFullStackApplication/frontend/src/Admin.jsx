@@ -4,10 +4,12 @@ import API from "./api";
 const EMPTY_PIZZA = { name: "", description: "", image: "", price: "", category: "Vegetarian", available: true };
 const EMPTY_STOCK = { name: "", category: "base", quantity: "", unit: "pieces", lowStockThreshold: 5 };
 const EMPTY_COUPON = { code: "", description: "", discountType: "percentage", discountValue: 10, minimumOrder: 0, maxDiscount: 0, usageLimit: 0, expiresAt: "", active: true };
-const EMPTY_SETTINGS = { siteName: "PizzaHub", tagline: "Fresh pizza, delivered with love.", logoUrl: "", faviconUrl: "", primaryColor: "#e85d04", secondaryColor: "#242424", heroTitle: "", heroSubtitle: "", menuTitle: "", menuSubtitle: "", customTitle: "", customSubtitle: "", loginTitle: "", loginSubtitle: "", registerTitle: "", registerSubtitle: "", heroImage: "", contactEmail: "", contactPhone: "", address: "", aboutText: "", socialLinks: { instagram: "", facebook: "", youtube: "" }, maintenanceMode: false };
+const EMPTY_AUDIO = { buttonClick:"", login:"", register:"", addToCart:"", customPizza:"", cartOpen:"", checkout:"", paymentSuccess:"", orderUpdate:"", notification:"" };
+const AUDIO_LABELS = { buttonClick:"General button click", login:"Login", register:"Registration", addToCart:"Add to cart", customPizza:"Add custom pizza", cartOpen:"Open cart", checkout:"Checkout", paymentSuccess:"Payment successful", orderUpdate:"Order status updated", notification:"General notification" };
+const EMPTY_SETTINGS = { audioSounds: EMPTY_AUDIO, audioVolume: 0.65, siteName: "PizzaHub", tagline: "Fresh pizza, delivered with love.", logoUrl: "", faviconUrl: "", primaryColor: "#e85d04", secondaryColor: "#242424", heroTitle: "", heroSubtitle: "", heroImage: "", contactEmail: "", contactPhone: "", address: "", aboutText: "", socialLinks: { instagram: "", facebook: "", youtube: "" }, maintenanceMode: false };
 
 const tabs = [
-  ["overview", "▦ Overview"], ["settings", "⚙ Website settings"], ["images", "🖼 Image manager"], ["menu", "🍕 Menu"],
+  ["overview", "▦ Overview"], ["settings", "⚙ Website settings"], ["audio", "🔊 Audio manager"], ["menu", "🍕 Menu"],
   ["orders", "📦 Orders"], ["inventory", "📊 Inventory"], ["customers", "👥 Customers"],
   ["coupons", "🎟 Coupons"], ["payments", "💳 Payments"], ["analytics", "📈 Analytics"],
   ["admins", "🛡 Administrators"]
@@ -35,6 +37,9 @@ export default function Admin() {
   const [stock, setStock] = useState(EMPTY_STOCK);
   const [coupon, setCoupon] = useState(EMPTY_COUPON);
   const [customerOrders, setCustomerOrders] = useState({});
+  const [cloudName, setCloudName] = useState(() => localStorage.getItem("pizzahubCloudinaryName") || "");
+  const [uploadPreset, setUploadPreset] = useState(() => localStorage.getItem("pizzahubCloudinaryPreset") || "");
+  const [audioUploading, setAudioUploading] = useState("");
   const headers = { Authorization: `Bearer ${token}` };
 
   const request = async (fn) => {
@@ -55,7 +60,7 @@ export default function Admin() {
       API.get("/admin/admins", { headers })
     ]);
     setPizzas(calls[0].data); setOrders(calls[1].data); setInventory(calls[2].data);
-    setSettings({ ...EMPTY_SETTINGS, ...calls[3].data, socialLinks: { ...EMPTY_SETTINGS.socialLinks, ...(calls[3].data.socialLinks || {}) } });
+    setSettings({ ...EMPTY_SETTINGS, ...calls[3].data, audioSounds: { ...EMPTY_AUDIO, ...(calls[3].data.audioSounds || {}) }, socialLinks: { ...EMPTY_SETTINGS.socialLinks, ...(calls[3].data.socialLinks || {}) } });
     setCustomers(calls[4].data); setCoupons(calls[5].data); setAnalytics(calls[6].data); setAdmins(calls[7].data);
   });
 
@@ -89,19 +94,41 @@ export default function Admin() {
   }); };
   const saveSettings = (e) => { e.preventDefault(); request(async () => {
     const r = await API.put("/admin/settings", settings, { headers });
-    setSettings({ ...EMPTY_SETTINGS, ...r.data.settings }); setMessage("Website settings saved");
+    setSettings({ ...EMPTY_SETTINGS, ...r.data.settings, audioSounds: { ...EMPTY_AUDIO, ...(r.data.settings.audioSounds || {}) } }); setMessage("Website settings saved");
   }); };
-  const saveImageSetting = (key, imageUrl) => request(async () => {
-    const next = { ...settings, [key]: imageUrl };
-    const r = await API.put("/admin/settings", next, { headers });
-    setSettings({ ...EMPTY_SETTINGS, ...r.data.settings, socialLinks: { ...EMPTY_SETTINGS.socialLinks, ...(r.data.settings.socialLinks || {}) } });
-    setMessage(`${key === "heroImage" ? "Homepage banner" : key === "logoUrl" ? "Website logo" : "Browser icon"} image saved`);
+  const uploadAudio = async (key, file) => {
+    if (!file) return;
+    if (!cloudName.trim() || !uploadPreset.trim()) {
+      setError("Enter your Cloudinary cloud name and unsigned upload preset first.");
+      return;
+    }
+    if (!file.type.startsWith("audio/")) {
+      setError("Please choose an audio file (MP3, WAV, OGG, etc.).");
+      return;
+    }
+    try {
+      setAudioUploading(key); setError(""); setMessage("");
+      localStorage.setItem("pizzahubCloudinaryName", cloudName.trim());
+      localStorage.setItem("pizzahubCloudinaryPreset", uploadPreset.trim());
+      const body = new FormData();
+      body.append("file", file);
+      body.append("upload_preset", uploadPreset.trim());
+      body.append("folder", "pizzahub/audio");
+      const response = await fetch(`https://api.cloudinary.com/v1_1/${cloudName.trim()}/video/upload`, { method: "POST", body });
+      const data = await response.json();
+      if (!response.ok || !data.secure_url) throw new Error(data.error?.message || "Audio upload failed.");
+      setSettings(old => ({ ...old, audioSounds: { ...EMPTY_AUDIO, ...(old.audioSounds || {}), [key]: data.secure_url } }));
+      setMessage(`${AUDIO_LABELS[key]} audio uploaded. Save audio settings to publish it.`);
+    } catch (e) { setError(e.message || "Audio upload failed."); }
+    finally { setAudioUploading(""); }
+  };
+  const saveAudioSettings = () => request(async () => {
+    const response = await API.put("/admin/settings", { audioSounds: settings.audioSounds || EMPTY_AUDIO, audioVolume: Number(settings.audioVolume ?? 0.65) }, { headers });
+    setSettings(old => ({ ...old, ...response.data.settings, audioSounds: { ...EMPTY_AUDIO, ...(response.data.settings.audioSounds || {}) } }));
+    setMessage("Audio settings saved and published.");
   });
-  const savePizzaImage = (item, imageUrl) => request(async () => {
-    await API.put(`/admin/pizzas/${item._id}`, { image: imageUrl }, { headers });
-    setPizzas(old => old.map(p => p._id === item._id ? { ...p, image: imageUrl } : p));
-    setMessage(`${item.name} photo saved`);
-  });
+  const previewAudio = (url) => { if (!url) return; const audio = new Audio(url); audio.volume = Number(settings.audioVolume ?? 0.65); audio.play().catch(() => setError("Preview could not play. Check the audio URL and try again.")); };
+
   const saveCoupon = (e) => { e.preventDefault(); request(async () => {
     await API.post("/admin/coupons", { ...coupon, expiresAt: coupon.expiresAt || null }, { headers });
     setCoupon(EMPTY_COUPON); setMessage("Coupon created"); await loadAll();
@@ -157,51 +184,29 @@ export default function Admin() {
 
         {tab === "settings" && <section style={card}><h2>Website settings & branding</h2><form onSubmit={saveSettings}>
           {["siteName","tagline","logoUrl","faviconUrl","primaryColor","secondaryColor","heroTitle","heroSubtitle","heroImage","contactEmail","contactPhone","address"].map(k => <label key={k} style={label}>{k.replace(/([A-Z])/g," $1")}<input style={field} value={settings[k] || ""} onChange={e => setSettings({ ...settings, [k]: e.target.value })} /></label>)}
-          <h3 style={{ marginTop: 18 }}>Customer page content</h3>
-          {[
-            ["heroTitle", "Homepage hero heading"],
-            ["heroSubtitle", "Homepage hero description"],
-            ["menuTitle", "Menu heading"],
-            ["menuSubtitle", "Menu description"],
-            ["customTitle", "Pizza customization heading"],
-            ["customSubtitle", "Pizza customization description"],
-            ["loginTitle", "Login heading"],
-            ["loginSubtitle", "Login description"],
-            ["registerTitle", "Registration heading"],
-            ["registerSubtitle", "Registration description"]
-          ].map(([key, title]) => <label key={key} style={label}>{title}<textarea style={field} rows="2" value={settings[key] || ""} onChange={e => setSettings({ ...settings, [key]: e.target.value })} /></label>)}
           <label style={label}>About website<textarea style={field} rows="4" value={settings.aboutText || ""} onChange={e => setSettings({ ...settings, aboutText: e.target.value })} /></label>
           <h3>Social links</h3>{["instagram","facebook","youtube"].map(k => <label key={k} style={label}>{k}<input style={field} value={settings.socialLinks?.[k] || ""} onChange={e => setSettings({ ...settings, socialLinks: { ...settings.socialLinks, [k]: e.target.value } })} /></label>)}
           <label><input type="checkbox" checked={!!settings.maintenanceMode} onChange={e => setSettings({ ...settings, maintenanceMode: e.target.checked })} /> Enable maintenance mode (setting is saved; customer-side maintenance screen must be connected separately)</label><p><button style={button}>Save website settings</button></p>
         </form></section>}
 
-        {tab === "images" && <>
+        {tab === "audio" && <>
           <section style={card}>
-            <h2>Image manager</h2>
-            <p style={{ color: "#667085", marginTop: 0 }}>Manage every image currently connected to your website. Paste a public image URL to replace an image, then save it.</p>
-            <h3>Website images</h3>
-            {[
-              { key: "logoUrl", title: "Website logo", help: "Logo shown in the website branding." },
-              { key: "faviconUrl", title: "Browser favicon", help: "Small icon used by the browser tab." },
-              { key: "heroImage", title: "Homepage hero banner", help: "Main promotional image on the homepage." }
-            ].map(item => <div key={item.key} style={{ border: "1px solid #e4e7ec", borderRadius: 12, padding: 12, margin: "12px 0", display: "grid", gridTemplateColumns: "92px minmax(0,1fr)", gap: 12, alignItems: "center" }}>
-              <div style={{ width: 92, height: 76, borderRadius: 9, background: "#f2f4f7", display: "grid", placeItems: "center", overflow: "hidden" }}>{settings[item.key] ? <img src={settings[item.key]} alt={item.title} style={{ width: "100%", height: "100%", objectFit: "contain" }} onError={e => { e.currentTarget.style.display = "none"; }} /> : <span style={{ fontSize: 12, color: "#667085" }}>No image</span>}</div>
-              <div style={{ minWidth: 0 }}><b>{item.title}</b><small style={{ display: "block", color: "#667085", margin: "3px 0 6px" }}>{item.help}</small><input aria-label={`${item.title} URL`} style={field} type="url" placeholder="Paste image URL" value={settings[item.key] || ""} onChange={e => setSettings(old => ({ ...old, [item.key]: e.target.value }))} /><button type="button" style={button} onClick={() => saveImageSetting(item.key, settings[item.key] || "")}>Save image</button><button type="button" style={{ ...button, background: "#667085" }} onClick={() => setSettings(old => ({ ...old, [item.key]: "" }))}>Clear field</button></div>
-            </div>)}
+            <h2>🔊 Audio manager</h2>
+            <p>Upload separate sounds for customer buttons and notifications. Audio files are hosted in your Cloudinary account.</p>
+            <label style={label}>Cloudinary cloud name<input style={field} value={cloudName} onChange={e => setCloudName(e.target.value)} placeholder="your-cloud-name" /></label>
+            <label style={label}>Unsigned upload preset<input style={field} value={uploadPreset} onChange={e => setUploadPreset(e.target.value)} placeholder="pizzahub_audio" /></label>
+            <p style={{ fontSize: 12, color: "#667085" }}>In Cloudinary, create an unsigned upload preset for audio/video uploads. These two values are saved only in this browser.</p>
+            <label style={label}>Master volume: {Math.round(Number(settings.audioVolume ?? 0.65) * 100)}%<input style={{ ...field, padding: 0 }} type="range" min="0" max="1" step="0.05" value={settings.audioVolume ?? 0.65} onChange={e => setSettings(old => ({ ...old, audioVolume: Number(e.target.value) }))} /></label>
           </section>
-          <section style={card}>
-            <h3>Existing pizza photos ({pizzas.length})</h3>
-            <p style={{ color: "#667085" }}>These are the pizza images already saved in your menu. You can preview and replace each one here.</p>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: 12 }}>
-              {pizzas.map(item => <div key={item._id} style={{ border: "1px solid #e4e7ec", borderRadius: 12, padding: 10, minWidth: 0 }}>
-                <div style={{ width: "100%", height: 145, borderRadius: 9, background: "#f2f4f7", overflow: "hidden", display: "grid", placeItems: "center" }}>{item.image ? <img src={item.image} alt={item.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} onError={e => { e.currentTarget.style.display = "none"; }} /> : <span style={{ color: "#667085", fontSize: 13 }}>No photo saved</span>}</div>
-                <b style={{ display: "block", marginTop: 9 }}>{item.name}</b><small style={{ color: "#667085" }}>{item.category} · {item.available ? "Visible" : "Hidden"}</small>
-                <input aria-label={`${item.name} image URL`} style={field} type="url" placeholder="Paste replacement image URL" value={item.image || ""} onChange={e => setPizzas(old => old.map(p => p._id === item._id ? { ...p, image: e.target.value } : p))} />
-                <button type="button" style={button} onClick={() => savePizzaImage(item, item.image || "")}>Save pizza photo</button>
-                <button type="button" style={{ ...button, background: "#667085" }} onClick={() => { setPizza({ name: item.name, description: item.description || "", image: item.image || "", price: item.price, category: item.category, available: item.available }); setEditingPizza(item._id); setTab("menu"); }}>Edit in Menu</button>
-              </div>)}
-            </div>
-          </section>
+          {Object.entries(AUDIO_LABELS).map(([key, title]) => <section key={key} style={card}>
+            <h3 style={{ marginTop: 0 }}>{title}</h3>
+            {settings.audioSounds?.[key] ? <audio controls preload="none" src={settings.audioSounds[key]} style={{ width: "100%" }} /> : <p style={{ color: "#667085" }}>No sound assigned yet.</p>}
+            <label style={label}>Audio URL<input style={field} type="url" value={settings.audioSounds?.[key] || ""} placeholder="Paste an audio URL or upload a file below" onChange={e => setSettings(old => ({ ...old, audioSounds: { ...EMPTY_AUDIO, ...(old.audioSounds || {}), [key]: e.target.value } }))} /></label>
+            <input type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a" disabled={!!audioUploading} onChange={e => { uploadAudio(key, e.target.files?.[0]); e.target.value = ""; }} />
+            {audioUploading === key && <p>Uploading {title.toLowerCase()} audio…</p>}
+            <div style={{ marginTop: 10 }}><button type="button" style={button} onClick={() => previewAudio(settings.audioSounds?.[key])} disabled={!settings.audioSounds?.[key]}>▶ Preview</button><button type="button" style={{ ...button, background: "#b42318" }} onClick={() => setSettings(old => ({ ...old, audioSounds: { ...EMPTY_AUDIO, ...(old.audioSounds || {}), [key]: "" } }))}>Remove</button></div>
+          </section>)}
+          <button type="button" style={{ ...button, padding: "13px 20px" }} onClick={saveAudioSettings} disabled={busy}>Save and publish audio settings</button>
         </>}
 
         {tab === "menu" && <><section style={card}><h2>{editingPizza ? "Edit pizza" : "Add pizza"}</h2><form onSubmit={savePizza}>
