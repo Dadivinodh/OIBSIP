@@ -1,6 +1,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import API from "./api";
+import { io } from "socket.io-client";
 import Admin from "./Admin";
 
 const bases = [
@@ -103,6 +104,42 @@ export default function App() {
       return null;
     }
   });
+
+  // LIVE ORDER TRACKING: authenticated Socket.IO rooms plus a polling fallback.
+  useEffect(() => {
+    const token = localStorage.getItem("token");
+    if (!token || !loggedInUser) return;
+
+    const socketOrigin = new URL(API.defaults.baseURL).origin;
+    const socket = io(socketOrigin, {
+      transports: ["websocket", "polling"],
+      auth: { token }
+    });
+
+    socket.on("connect", () => {
+      myOrders.forEach((order) => socket.emit("join-order", order._id));
+    });
+
+    socket.on("order-updated", (updatedOrder) => {
+      setMyOrders((current) => current.map((order) =>
+        order._id === updatedOrder._id ? { ...order, ...updatedOrder } : order
+      ));
+    });
+
+    // Fallback keeps status fresh if a mobile connection temporarily drops.
+    const refresh = async () => {
+      try {
+        const response = await API.get("/orders/my-orders", { headers: authHeaders() });
+        setMyOrders(response.data.orders || []);
+      } catch { /* Keep the last known status while offline. */ }
+    };
+    const timer = window.setInterval(refresh, 20000);
+
+    return () => {
+      window.clearInterval(timer);
+      socket.disconnect();
+    };
+  }, [loggedInUser, myOrders.map((order) => order._id).join(",")]);
 
   // LOAD PUBLIC WEBSITE SETTINGS
   useEffect(() => {
@@ -796,15 +833,7 @@ export default function App() {
                 );
 
                 return (
-                  <div
-                    key={order._id}
-                    style={{
-                      border: "1px solid #ddd",
-                      borderRadius: "12px",
-                      padding: "15px",
-                      marginTop: "15px"
-                    }}
-                  >
+                  <div className="tracking-card" key={order._id}>
                     <h3>
                       Order #{order._id.slice(-8)}
                     </h3>
@@ -860,14 +889,22 @@ export default function App() {
 
                     <hr />
 
-                    <h3>Delivery Tracking</h3>
+                    <div className="tracking-heading">
+                      <div>
+                        <span className="tracking-kicker">LIVE ORDER TRACKING</span>
+                        <h3>Delivery journey</h3>
+                      </div>
+                      <span className={`status-pill ${order.orderStatus === "Delivered" ? "is-done" : order.orderStatus === "Cancelled" ? "is-cancelled" : "is-live"}`}>
+                        {order.orderStatus === "Delivered" ? "Delivered" : order.orderStatus === "Cancelled" ? "Cancelled" : "● Live update"}
+                      </span>
+                    </div>
 
                     {order.orderStatus === "Cancelled" ? (
                       <p style={{ color: "red" }}>
                         ❌ This order has been cancelled.
                       </p>
                     ) : (
-                      <div>
+                      <div className="tracking-timeline">
                         {stages.map((stage, index) => {
                           const completed =
                             currentStage >= index &&
@@ -876,21 +913,13 @@ export default function App() {
                           return (
                             <div
                               key={stage}
-                              style={{
-                                display: "flex",
-                                alignItems: "center",
-                                gap: "10px",
-                                margin: "12px 0",
-                                color: completed
-                                  ? "green"
-                                  : "#999"
-                              }}
+                              className={`tracking-step ${completed ? "completed" : ""} ${currentStage === index ? "current" : ""}`}
                             >
-                              <span style={{ fontSize: "20px" }}>
-                                {completed ? "✅" : "⭕"}
-                              </span>
-
-                              <strong>{stage}</strong>
+                              <span className="tracking-dot">{completed ? "✓" : index + 1}</span>
+                              <div className="tracking-step-copy">
+                                <strong>{stage}</strong>
+                                <small>{currentStage === index ? "Your order is at this stage" : completed ? "Completed" : "Coming up next"}</small>
+                              </div>
                             </div>
                           );
                         })}
@@ -900,15 +929,8 @@ export default function App() {
                 );
               })}
 
-            <button
-              className="primary-button"
-              style={{
-                width: "100%",
-                marginTop: "20px"
-              }}
-              onClick={loadMyOrders}
-              disabled={ordersLoading}
-            >
+            <p className="tracking-live-note">● Status updates automatically. Keep this screen open for live progress.</p>
+            <button className="primary-button" style={{ width: "100%", marginTop: "20px" }} onClick={loadMyOrders} disabled={ordersLoading}>
               {ordersLoading ? "Refreshing..." : "Refresh Orders"}
             </button>
           </div>
