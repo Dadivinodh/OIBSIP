@@ -29,7 +29,10 @@ const pizzaSchema = new mongoose.Schema(
     available: {
       type: Boolean,
       default: true
-    }
+    },
+    stockQuantity: { type: Number, default: 100, min: 0 },
+    lowStockThreshold: { type: Number, default: 5, min: 0 },
+    lowStockAlertSent: { type: Boolean, default: false }
   },
   { timestamps: true }
 );
