@@ -110,6 +110,14 @@ export default function App() {
     const token = localStorage.getItem("token");
     if (!token || !loggedInUser) return;
 
+    const refresh = async () => {
+      try {
+        const response = await API.get("/orders/my-orders", { headers: authHeaders() });
+        setMyOrders(response.data.orders || []);
+      } catch { /* Keep the last known status while offline. */ }
+    };
+    refresh();
+
     const socketOrigin = new URL(API.defaults.baseURL).origin;
     const socket = io(socketOrigin, {
       transports: ["websocket", "polling"],
@@ -127,12 +135,6 @@ export default function App() {
     });
 
     // Fallback keeps status fresh if a mobile connection temporarily drops.
-    const refresh = async () => {
-      try {
-        const response = await API.get("/orders/my-orders", { headers: authHeaders() });
-        setMyOrders(response.data.orders || []);
-      } catch { /* Keep the last known status while offline. */ }
-    };
     const timer = window.setInterval(refresh, 20000);
 
     return () => {
@@ -147,6 +149,11 @@ export default function App() {
       .then((response) => setWebsiteSettings((old) => ({ ...old, ...response.data })))
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    document.documentElement.style.setProperty("--brand-primary", websiteSettings.primaryColor || "#e85d04");
+    document.documentElement.style.setProperty("--brand-secondary", websiteSettings.secondaryColor || "#242424");
+  }, [websiteSettings.primaryColor, websiteSettings.secondaryColor]);
 
   // LOAD PIZZAS
   useEffect(() => {
@@ -459,11 +466,6 @@ export default function App() {
       return;
     }
 
-    if (!deliveryAddress.trim()) {
-      setCheckoutError("Please enter your delivery address.");
-      return;
-    }
-
     if (cart.length === 0) {
       setCheckoutError("Your cart is empty.");
       return;
@@ -561,6 +563,17 @@ export default function App() {
             setCart([]);
             setDeliveryAddress("");
             setShowCart(false);
+            if (verifyResponse.data.order) {
+              setMyOrders((current) => [
+                verifyResponse.data.order,
+                ...current.filter((item) => item._id !== verifyResponse.data.order._id)
+              ]);
+            } else {
+              try {
+                const latest = await API.get("/orders/my-orders", { headers: authHeaders() });
+                setMyOrders(latest.data.orders || []);
+              } catch { /* The next order refresh will load it. */ }
+            }
 
             setCheckoutMessage(
               `Payment successful! Your order ${savedOrder._id} is confirmed.`
@@ -681,15 +694,10 @@ export default function App() {
               FRESHLY BAKED • ALWAYS DELICIOUS
             </p>
 
-            <h1>
-              Happiness is
-              <br />
-              <span>a slice of pizza.</span>
-            </h1>
+            <h1>{websiteSettings.heroTitle || "Happiness is a slice of pizza."}</h1>
 
             <p className="hero-description">
-              Discover delicious pizzas, choose your favourite
-              and enjoy every bite.
+              {websiteSettings.heroSubtitle || "Discover delicious pizzas, choose your favourite and enjoy every bite."}
             </p>
 
             <a className="primary-button" href="#menu">
@@ -704,8 +712,8 @@ export default function App() {
         <section className="menu-section" id="menu">
           <div className="section-heading">
             <p className="eyebrow">MADE WITH LOVE</p>
-            <h2>Our Delicious Menu</h2>
-            <p>Fresh flavours, delivered to your door.</p>
+            <h2>{websiteSettings.menuTitle || "Our Delicious Menu"}</h2>
+            <p>{websiteSettings.menuSubtitle || "Fresh flavours, delivered to your door."}</p>
           </div>
 
           <input
@@ -747,9 +755,15 @@ export default function App() {
                 <div className="pizza-card-bottom">
                   <strong>₹{pizza.price}</strong>
 
-                  <button onClick={() => addToCart(pizza)}>
-                    Add +
-                  </button>
+                  {cart.find((item) => item.cartId === pizza._id) ? (
+                    <div className="menu-quantity" aria-label={`Quantity of ${pizza.name}`}>
+                      <button type="button" onClick={() => changeQuantity(pizza._id, -1)} aria-label="Decrease quantity">−</button>
+                      <strong>{cart.find((item) => item.cartId === pizza._id).quantity}</strong>
+                      <button type="button" onClick={() => addToCart(pizza)} aria-label="Increase quantity">+</button>
+                    </div>
+                  ) : (
+                    <button onClick={() => addToCart(pizza)}>Add +</button>
+                  )}
                 </div>
               </article>
             ))}
@@ -761,12 +775,9 @@ export default function App() {
           <div>
             <p className="eyebrow">YOUR PIZZA, YOUR RULES</p>
 
-            <h2>Create Your Own Pizza</h2>
+            <h2>{websiteSettings.customTitle || "Create Your Own Pizza"}</h2>
 
-            <p>
-              Choose your base, sauce, cheese and vegetables.
-              Build a pizza that is completely yours.
-            </p>
+            <p>{websiteSettings.customSubtitle || "Choose your base, sauce, cheese and vegetables. Build a pizza that is completely yours."}</p>
           </div>
 
           <button onClick={() => setShowBuilder(true)}>
@@ -774,6 +785,30 @@ export default function App() {
           </button>
         </section>
       </main>
+
+      {/* ALWAYS-VISIBLE CART / ORDER STATUS BAR */}
+      <div className="bottom-order-dock">
+        {totalItems > 0 ? (
+          <button className="dock-main" onClick={() => setShowCart(true)}>
+            <span className="dock-icon">🛒</span>
+            <span className="dock-copy"><strong>{totalItems} item{totalItems === 1 ? "" : "s"} in your cart</strong><small>Tap to review and checkout</small></span>
+            <strong className="dock-total">₹{totalPrice}</strong>
+            <span className="dock-action">View cart →</span>
+          </button>
+        ) : myOrders.length > 0 ? (
+          <button className="dock-main" onClick={() => setShowOrders(true)}>
+            <span className="dock-icon">📦</span>
+            <span className="dock-copy"><strong>Latest order · {myOrders[0].orderStatus || "Order Received"}</strong><small>Payment: {myOrders[0].paymentStatus || "pending"}</small></span>
+            <span className="dock-action">Track order →</span>
+          </button>
+        ) : (
+          <button className="dock-main dock-empty" onClick={() => setShowCart(true)}>
+            <span className="dock-icon">🛍️</span>
+            <span className="dock-copy"><strong>Your cart is ready</strong><small>Add your favourite pizza to get started</small></span>
+            <span className="dock-action">Explore menu →</span>
+          </button>
+        )}
+      </div>
 
       {/* FOOTER */}
       <footer>
@@ -785,7 +820,7 @@ export default function App() {
       {showOrders && (
         <div className="modal-backdrop">
           <div
-            className="modal"
+            className="modal builder-modal"
             style={{
               maxWidth: "650px",
               maxHeight: "90vh",
@@ -964,10 +999,7 @@ export default function App() {
             {bases.map((item) => (
               <label
                 key={item.name}
-                style={{
-                  display: "block",
-                  margin: "10px 0"
-                }}
+                className="builder-option"
               >
                 <input
                   type="radio"
@@ -986,10 +1018,7 @@ export default function App() {
             {sauces.map((item) => (
               <label
                 key={item.name}
-                style={{
-                  display: "block",
-                  margin: "10px 0"
-                }}
+                className="builder-option"
               >
                 <input
                   type="radio"
@@ -1008,10 +1037,7 @@ export default function App() {
             {cheeses.map((item) => (
               <label
                 key={item.name}
-                style={{
-                  display: "block",
-                  margin: "10px 0"
-                }}
+                className="builder-option"
               >
                 <input
                   type="radio"
@@ -1032,10 +1058,7 @@ export default function App() {
             {vegetables.map((item) => (
               <label
                 key={item.name}
-                style={{
-                  display: "block",
-                  margin: "10px 0"
-                }}
+                className="builder-option"
               >
                 <input
                   type="checkbox"
@@ -1089,7 +1112,7 @@ export default function App() {
       {showCart && (
         <div className="modal-backdrop">
           <div
-            className="modal"
+            className="modal checkout-modal"
             style={{
               maxWidth: "600px",
               maxHeight: "90vh",
@@ -1103,21 +1126,16 @@ export default function App() {
               ✕
             </button>
 
+            <p className="auth-eyebrow">YOUR ORDER</p>
             <h2>Your Shopping Cart 🛒</h2>
+            <p className="checkout-subtitle">Review your pizzas, add delivery details and complete your order securely.</p>
 
             {cart.length === 0 && (
               <p>Your cart is empty.</p>
             )}
 
             {cart.map((item) => (
-              <div
-                key={item.cartId}
-                style={{
-                  marginBottom: "15px",
-                  paddingBottom: "12px",
-                  borderBottom: "1px solid #ddd"
-                }}
-              >
+              <div key={item.cartId} className="checkout-line-item">
                 <h3>{item.name}</h3>
 
                 <p>
@@ -1168,12 +1186,12 @@ export default function App() {
                     margin: "15px 0 8px"
                   }}
                 >
-                  Delivery Address
+                  Delivery Address <span className="optional-label">Optional</span>
                 </label>
 
                 <textarea
                   id="delivery-address"
-                  placeholder="Enter your complete delivery address..."
+                  placeholder="Add a delivery address (optional)"
                   value={deliveryAddress}
                   onChange={(e) =>
                     setDeliveryAddress(e.target.value)
@@ -1237,21 +1255,25 @@ export default function App() {
 
       {/* LOGIN AND REGISTRATION */}
       {showLogin && (
-        <div className="modal-backdrop">
-          <div className="modal">
+        <div className="modal-backdrop auth-backdrop">
+          <div className="modal auth-modal">
             <button
               className="close-button"
               onClick={() => setShowLogin(false)}
             >
               ✕
             </button>
-
+            <div className="auth-brand-mark">🍕</div>
+            <p className="auth-eyebrow">{websiteSettings.siteName || "PizzaHub"} · FRESHLY MADE</p>
             <h2>
-              {authMode === "register" && "Create Your Account"}
-              {authMode === "login" && `Welcome to ${websiteSettings.siteName || "PizzaHub"}!`}
+              {authMode === "register" && (websiteSettings.registerTitle || "Create your account")}
+              {authMode === "login" && (websiteSettings.loginTitle || `Welcome back to ${websiteSettings.siteName || "PizzaHub"}`)}
               {authMode === "forgot" && "Forgot Password?"}
               {authMode === "reset" && "Create New Password"}
             </h2>
+            <p className="auth-intro">
+              {authMode === "register" ? (websiteSettings.registerSubtitle || "Join us and make your next meal special.") : authMode === "login" ? (websiteSettings.loginSubtitle || "Sign in to order your favourites and follow every delivery.") : "We'll help you get back into your account."}
+            </p>
 
             {authMessage && (
               <p style={{ color: "green" }}>
@@ -1265,7 +1287,7 @@ export default function App() {
               </p>
             )}
 
-            <form onSubmit={handleAuth}>
+            <form className="auth-form" onSubmit={handleAuth}>
               {authMode === "register" && (
                 <input
                   type="text"
