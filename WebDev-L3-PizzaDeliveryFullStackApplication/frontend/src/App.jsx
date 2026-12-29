@@ -172,6 +172,17 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!websiteSettings.faviconUrl) return;
+    let favicon = document.querySelector("link[rel~='icon']");
+    if (!favicon) {
+      favicon = document.createElement("link");
+      favicon.rel = "icon";
+      document.head.appendChild(favicon);
+    }
+    favicon.href = websiteSettings.faviconUrl;
+  }, [websiteSettings.faviconUrl]);
+
+  useEffect(() => {
     document.documentElement.style.setProperty("--brand-primary", websiteSettings.primaryColor || "#e85d04");
     document.documentElement.style.setProperty("--brand-secondary", websiteSettings.secondaryColor || "#242424");
   }, [websiteSettings.primaryColor, websiteSettings.secondaryColor]);
@@ -238,29 +249,22 @@ export default function App() {
 
   // ADD NORMAL PIZZA
   const addToCart = (pizza) => {
+    const existing = cart.find((item) => item.cartId === pizza._id);
+    const available = Number(pizza.stockQuantity ?? 100);
+    if (existing && existing.quantity >= available) {
+      setError(`Only ${available} ${pizza.name} pizza(s) are available.`);
+      return;
+    }
+    if (!existing && available < 1) {
+      setError(`${pizza.name} is currently out of stock.`);
+      return;
+    }
+    setError("");
     setCart((current) => {
-      const existing = current.find(
-        (item) => item.cartId === pizza._id
-      );
-
-      if (existing) {
-        return current.map((item) =>
-          item.cartId === pizza._id
-            ? { ...item, quantity: item.quantity + 1 }
-            : item
-        );
+      if (current.some((item) => item.cartId === pizza._id)) {
+        return current.map((item) => item.cartId === pizza._id ? { ...item, quantity: item.quantity + 1 } : item);
       }
-
-      return [
-        ...current,
-        {
-          ...pizza,
-          cartId: pizza._id,
-          unitPrice: pizza.price,
-          quantity: 1,
-          isCustom: false
-        }
-      ];
+      return [...current, { ...pizza, cartId: pizza._id, unitPrice: pizza.price, quantity: 1, isCustom: false }];
     });
   };
 
@@ -308,15 +312,13 @@ export default function App() {
 
   // CART QUANTITY
   const changeQuantity = (id, amount) => {
-    setCart((current) =>
-      current
-        .map((item) =>
-          item.cartId === id
-            ? { ...item, quantity: item.quantity + amount }
-            : item
-        )
-        .filter((item) => item.quantity > 0)
-    );
+    const target = cart.find((item) => item.cartId === id);
+    if (target && !target.isCustom && amount > 0 && target.quantity >= Number(target.stockQuantity ?? 100)) {
+      setError(`Only ${target.stockQuantity ?? 100} ${target.name} pizza(s) are available.`);
+      return;
+    }
+    setError("");
+    setCart((current) => current.map((item) => item.cartId === id ? { ...item, quantity: item.quantity + amount } : item).filter((item) => item.quantity > 0));
   };
 
   const totalItems = cart.reduce(
@@ -665,13 +667,13 @@ export default function App() {
       {/* NAVIGATION */}
       <header className="navbar">
         <a className="brand" href="#home">
-          🍕 {websiteSettings.siteName || "PizzaHub"}
+          {websiteSettings.logoUrl ? <img className="brand-logo" src={websiteSettings.logoUrl} alt="" /> : "🍕"} {websiteSettings.siteName || "PizzaHub"}
         </a>
 
         <nav>
           <a href="#home">Home</a>
           <a href="#menu">Our Menu</a>
-          <a href="#about">About</a>
+          <a href="#about-footer">About</a>
         </nav>
 
         <div>
@@ -727,7 +729,7 @@ export default function App() {
             </a>
           </div>
 
-          <div className="hero-pizza">🍕</div>
+          {websiteSettings.heroImage ? <img className="hero-image" src={websiteSettings.heroImage} alt="Featured PizzaHub pizza" /> : <div className="hero-pizza">🍕</div>}
         </section>
 
         {/* MENU */}
@@ -769,7 +771,7 @@ export default function App() {
               <article className="pizza-card" key={pizza._id}>
                 <span className="pizza-tag">{pizza.category}</span>
 
-                <div className="pizza-image">🍕</div>
+                <div className="pizza-image">{pizza.image ? <img src={pizza.image} alt={pizza.name} loading="lazy" /> : <span>🍕</span>}</div>
 
                 <h3>{pizza.name}</h3>
                 <p>{pizza.description}</p>
@@ -777,7 +779,7 @@ export default function App() {
                 <div className="pizza-card-bottom">
                   <strong>₹{pizza.price}</strong>
 
-                  {cart.find((item) => item.cartId === pizza._id) ? (
+                  {Number(pizza.stockQuantity ?? 100) < 1 ? <button type="button" disabled>Out of stock</button> : cart.find((item) => item.cartId === pizza._id) ? (
                     <div className="menu-quantity" aria-label={`Quantity of ${pizza.name}`}>
                       <button type="button" onClick={() => changeQuantity(pizza._id, -1)} aria-label="Decrease quantity">−</button>
                       <strong>{cart.find((item) => item.cartId === pizza._id).quantity}</strong>
@@ -833,9 +835,14 @@ export default function App() {
       </div>
 
       {/* FOOTER */}
-      <footer>
+      <footer className="site-footer" id="about-footer">
         <p>🍕 {websiteSettings.siteName || "PizzaHub"} — {websiteSettings.tagline || "Made for pizza lovers."}</p>
-        <p>Pizza Delivery Full-Stack Application</p>
+        {websiteSettings.aboutText && <p className="footer-about">{websiteSettings.aboutText}</p>}
+        {(websiteSettings.contactEmail || websiteSettings.contactPhone || websiteSettings.address) && <p className="footer-contact">{websiteSettings.contactEmail}{websiteSettings.contactPhone ? ` · ${websiteSettings.contactPhone}` : ""}{websiteSettings.address ? ` · ${websiteSettings.address}` : ""}</p>}
+        <div className="footer-socials">
+          {Object.entries(websiteSettings.socialLinks || {}).filter(([, url]) => typeof url === "string" && /^https?:\/\//i.test(url.trim())).map(([name, url]) => <a key={name} href={url} target="_blank" rel="noreferrer">{name.charAt(0).toUpperCase() + name.slice(1)}</a>)}
+        </div>
+        <small>Pizza Delivery Full-Stack Application</small>
       </footer>
 
       {/* CUSTOMER ORDER HISTORY AND TRACKING */}
