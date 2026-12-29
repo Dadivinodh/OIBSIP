@@ -31,7 +31,10 @@ const inventorySchema = new mongoose.Schema(
       type: Number,
       default: 10,
       min: 0
-    }
+    },
+
+    image: { type: String, default: "" },
+    lowStockAlertSent: { type: Boolean, default: false }
   },
   {
     timestamps: true
