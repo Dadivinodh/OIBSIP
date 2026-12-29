@@ -7,7 +7,7 @@ const EMPTY_COUPON = { code: "", description: "", discountType: "percentage", di
 const EMPTY_SETTINGS = { siteName: "PizzaHub", tagline: "Fresh pizza, delivered with love.", logoUrl: "", faviconUrl: "", primaryColor: "#e85d04", secondaryColor: "#242424", heroTitle: "", heroSubtitle: "", menuTitle: "", menuSubtitle: "", customTitle: "", customSubtitle: "", loginTitle: "", loginSubtitle: "", registerTitle: "", registerSubtitle: "", heroImage: "", contactEmail: "", contactPhone: "", address: "", aboutText: "", socialLinks: { instagram: "", facebook: "", youtube: "" }, maintenanceMode: false };
 
 const tabs = [
-  ["overview", "▦ Overview"], ["settings", "⚙ Website settings"], ["menu", "🍕 Menu"],
+  ["overview", "▦ Overview"], ["settings", "⚙ Website settings"], ["images", "🖼 Image manager"], ["menu", "🍕 Menu"],
   ["orders", "📦 Orders"], ["inventory", "📊 Inventory"], ["customers", "👥 Customers"],
   ["coupons", "🎟 Coupons"], ["payments", "💳 Payments"], ["analytics", "📈 Analytics"],
   ["admins", "🛡 Administrators"]
@@ -91,6 +91,17 @@ export default function Admin() {
     const r = await API.put("/admin/settings", settings, { headers });
     setSettings({ ...EMPTY_SETTINGS, ...r.data.settings }); setMessage("Website settings saved");
   }); };
+  const saveImageSetting = (key, imageUrl) => request(async () => {
+    const next = { ...settings, [key]: imageUrl };
+    const r = await API.put("/admin/settings", next, { headers });
+    setSettings({ ...EMPTY_SETTINGS, ...r.data.settings, socialLinks: { ...EMPTY_SETTINGS.socialLinks, ...(r.data.settings.socialLinks || {}) } });
+    setMessage(`${key === "heroImage" ? "Homepage banner" : key === "logoUrl" ? "Website logo" : "Browser icon"} image saved`);
+  });
+  const savePizzaImage = (item, imageUrl) => request(async () => {
+    await API.put(`/admin/pizzas/${item._id}`, { image: imageUrl }, { headers });
+    setPizzas(old => old.map(p => p._id === item._id ? { ...p, image: imageUrl } : p));
+    setMessage(`${item.name} photo saved`);
+  });
   const saveCoupon = (e) => { e.preventDefault(); request(async () => {
     await API.post("/admin/coupons", { ...coupon, expiresAt: coupon.expiresAt || null }, { headers });
     setCoupon(EMPTY_COUPON); setMessage("Coupon created"); await loadAll();
@@ -163,6 +174,35 @@ export default function Admin() {
           <h3>Social links</h3>{["instagram","facebook","youtube"].map(k => <label key={k} style={label}>{k}<input style={field} value={settings.socialLinks?.[k] || ""} onChange={e => setSettings({ ...settings, socialLinks: { ...settings.socialLinks, [k]: e.target.value } })} /></label>)}
           <label><input type="checkbox" checked={!!settings.maintenanceMode} onChange={e => setSettings({ ...settings, maintenanceMode: e.target.checked })} /> Enable maintenance mode (setting is saved; customer-side maintenance screen must be connected separately)</label><p><button style={button}>Save website settings</button></p>
         </form></section>}
+
+        {tab === "images" && <>
+          <section style={card}>
+            <h2>Image manager</h2>
+            <p style={{ color: "#667085", marginTop: 0 }}>Manage every image currently connected to your website. Paste a public image URL to replace an image, then save it.</p>
+            <h3>Website images</h3>
+            {[
+              { key: "logoUrl", title: "Website logo", help: "Logo shown in the website branding." },
+              { key: "faviconUrl", title: "Browser favicon", help: "Small icon used by the browser tab." },
+              { key: "heroImage", title: "Homepage hero banner", help: "Main promotional image on the homepage." }
+            ].map(item => <div key={item.key} style={{ border: "1px solid #e4e7ec", borderRadius: 12, padding: 12, margin: "12px 0", display: "grid", gridTemplateColumns: "92px minmax(0,1fr)", gap: 12, alignItems: "center" }}>
+              <div style={{ width: 92, height: 76, borderRadius: 9, background: "#f2f4f7", display: "grid", placeItems: "center", overflow: "hidden" }}>{settings[item.key] ? <img src={settings[item.key]} alt={item.title} style={{ width: "100%", height: "100%", objectFit: "contain" }} onError={e => { e.currentTarget.style.display = "none"; }} /> : <span style={{ fontSize: 12, color: "#667085" }}>No image</span>}</div>
+              <div style={{ minWidth: 0 }}><b>{item.title}</b><small style={{ display: "block", color: "#667085", margin: "3px 0 6px" }}>{item.help}</small><input aria-label={`${item.title} URL`} style={field} type="url" placeholder="Paste image URL" value={settings[item.key] || ""} onChange={e => setSettings(old => ({ ...old, [item.key]: e.target.value }))} /><button type="button" style={button} onClick={() => saveImageSetting(item.key, settings[item.key] || "")}>Save image</button><button type="button" style={{ ...button, background: "#667085" }} onClick={() => setSettings(old => ({ ...old, [item.key]: "" }))}>Clear field</button></div>
+            </div>)}
+          </section>
+          <section style={card}>
+            <h3>Existing pizza photos ({pizzas.length})</h3>
+            <p style={{ color: "#667085" }}>These are the pizza images already saved in your menu. You can preview and replace each one here.</p>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: 12 }}>
+              {pizzas.map(item => <div key={item._id} style={{ border: "1px solid #e4e7ec", borderRadius: 12, padding: 10, minWidth: 0 }}>
+                <div style={{ width: "100%", height: 145, borderRadius: 9, background: "#f2f4f7", overflow: "hidden", display: "grid", placeItems: "center" }}>{item.image ? <img src={item.image} alt={item.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} onError={e => { e.currentTarget.style.display = "none"; }} /> : <span style={{ color: "#667085", fontSize: 13 }}>No photo saved</span>}</div>
+                <b style={{ display: "block", marginTop: 9 }}>{item.name}</b><small style={{ color: "#667085" }}>{item.category} · {item.available ? "Visible" : "Hidden"}</small>
+                <input aria-label={`${item.name} image URL`} style={field} type="url" placeholder="Paste replacement image URL" value={item.image || ""} onChange={e => setPizzas(old => old.map(p => p._id === item._id ? { ...p, image: e.target.value } : p))} />
+                <button type="button" style={button} onClick={() => savePizzaImage(item, item.image || "")}>Save pizza photo</button>
+                <button type="button" style={{ ...button, background: "#667085" }} onClick={() => { setPizza({ name: item.name, description: item.description || "", image: item.image || "", price: item.price, category: item.category, available: item.available }); setEditingPizza(item._id); setTab("menu"); }}>Edit in Menu</button>
+              </div>)}
+            </div>
+          </section>
+        </>}
 
         {tab === "menu" && <><section style={card}><h2>{editingPizza ? "Edit pizza" : "Add pizza"}</h2><form onSubmit={savePizza}>
           <label style={label}>Name<input style={field} value={pizza.name} onChange={e => setPizza({ ...pizza, name: e.target.value })} required /></label>
