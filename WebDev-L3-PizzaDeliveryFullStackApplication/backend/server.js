@@ -2,6 +2,7 @@
 require("dotenv").config();
 
 const express = require("express");
+const path = require("path");
 const cors = require("cors");
 const helmet = require("helmet");
 const http = require("http");
@@ -17,6 +18,7 @@ const sendEmail = require("./utils/sendEmail");
 
 const app = express();
 const server = http.createServer(app);
+app.set("trust proxy", 1);
 
 const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:5173")
   .split(",");
@@ -29,6 +31,7 @@ app.use(cors({
 }));
 
 app.use(express.json());
+app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 
 const io = new Server(server, {
   cors: {
