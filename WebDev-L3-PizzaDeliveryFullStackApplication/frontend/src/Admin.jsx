@@ -3,6 +3,8 @@ import API from "./api";
 
 const EMPTY_PIZZA = { name: "", description: "", image: "", price: "", category: "Vegetarian", available: true, stockQuantity: 100, lowStockThreshold: 10 };
 const EMPTY_STOCK = { name: "", category: "base", quantity: "", unit: "pieces", lowStockThreshold: 5 };
+import { PAGE_TEXTS, textKey } from "./texts";
+
 const EMPTY_COUPON = { code: "", description: "", discountType: "percentage", discountValue: 25, minimumOrder: 0, maxDiscount: 0, usageLimit: 0, expiresAt: "", active: true };
 const EMPTY_AUDIO = { buttonClick: "", login: "", register: "", addToCart: "", customPizza: "", cartOpen: "", checkout: "", paymentSuccess: "", orderUpdate: "", notification: "", couponSurprise: "" };
 const AUDIO_LABELS = { couponSurprise: "🎉 25% coupon surprise", buttonClick: "General button click", login: "Login", register: "Registration", addToCart: "Add to cart", customPizza: "Custom pizza", cartOpen: "Open cart", checkout: "Checkout", paymentSuccess: "Payment successful", orderUpdate: "Order status updated", notification: "Notification" };
@@ -11,7 +13,7 @@ const EMPTY_SETTINGS = { audioSounds: EMPTY_AUDIO, audioVolume: 0.65,  siteName:
 const tabs = [
   ["overview", "▦ Overview"], ["settings", "⚙ Website settings"], ["images", "🖼 Image manager"], ["audio", "🔊 Audio manager"], ["menu", "🍕 Menu"],
   ["orders", "📦 Orders"], ["inventory", "📊 Inventory"], ["customers", "👥 Customers"],
-  ["coupons", "🎟 Coupons"], ["payments", "💳 Payments"], ["analytics", "📈 Analytics"],
+  ["texts", "✏ Page texts"], ["coupons", "🎟 Coupons"], ["payments", "💳 Payments"], ["analytics", "📈 Analytics"],
   ["admins", "🛡 Administrators"]
 ];
 
@@ -37,6 +39,7 @@ export default function Admin() {
   const [stock, setStock] = useState(EMPTY_STOCK);
   const [coupon, setCoupon] = useState(EMPTY_COUPON);
   const [customerOrders, setCustomerOrders] = useState({});
+  const [textSearch, setTextSearch] = useState("");
   const [uploadingKey, setUploadingKey] = useState("");
   const headers = { Authorization: `Bearer ${token}` };
 
@@ -131,6 +134,10 @@ export default function Admin() {
     setMessage("Audio settings saved.");
   });
 
+  const saveTexts = () => request(async () => {
+    await API.put("/admin/settings", { texts: settings.texts || {} }, { headers });
+    setMessage("Page texts saved. Refresh the customer page to see them.");
+  });
   const saveCoupon = (e) => { e.preventDefault(); request(async () => {
     const { _id, usedCount, createdAt, updatedAt, __v, ...data } = coupon;
     const body = { ...data, expiresAt: coupon.expiresAt || null };
@@ -234,7 +241,7 @@ export default function Admin() {
           <section style={card}><h2>Audio manager</h2><p>Choose a separate sound for each customer action. Upload MP3, WAV, OGG or M4A directly from your device.</p>
             <label style={label}>Master volume: {Math.round(Number(settings.audioVolume ?? 0.65)*100)}%<input style={{...field,padding:0}} type="range" min="0" max="1" step="0.05" value={settings.audioVolume ?? 0.65} onChange={e=>setSettings(old=>({...old,audioVolume:Number(e.target.value)}))}/></label>
           </section>
-          {Object.entries(AUDIO_LABELS).map(([key,title])=><section key={key} style={card}><b>{title}</b>
+          {[...Object.entries(AUDIO_LABELS), ...pizzas.map(p => [`pizza_${p._id}`, `🍕 Add to cart: ${p.name}`])].map(([key,title])=><section key={key} style={card}><b>{title}</b>
             {settings.audioSounds?.[key] && <audio controls preload="none" src={settings.audioSounds[key]} style={{width:"100%",display:"block",margin:"8px 0"}}/>}
             <input style={field} type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a" disabled={!!uploadingKey} onChange={async e=>{const f=e.target.files?.[0];e.target.value="";const url=await uploadFromDevice(f,"audio");if(url)setSettings(old=>({...old,audioSounds:{...EMPTY_AUDIO,...old.audioSounds,[key]:url}}));}} />
             <input style={field} value={settings.audioSounds?.[key]||""} placeholder="Or paste an audio URL" onChange={e=>setSettings(old=>({...old,audioSounds:{...EMPTY_AUDIO,...old.audioSounds,[key]:e.target.value}}))}/>
@@ -261,6 +268,17 @@ export default function Admin() {
 
         {tab === "customers" && <><h2>Customers ({customers.length})</h2>{customers.map(c => <div key={c._id} style={card}><b>{c.name}</b><p>{c.email} · {c.isVerified ? "Verified" : "Not verified"} · {c.isBlocked ? "Blocked" : "Active"}</p><button style={button} onClick={() => request(async () => { await API.patch(`/admin/customers/${c._id}/status`, { isBlocked:!c.isBlocked }, { headers }); await loadAll(); })}>{c.isBlocked ? "Unblock" : "Block"} customer</button><button style={{ ...button, background:"#475467" }} onClick={() => customerOrdersFor(c._id)}>View order history</button><button style={{ ...button, background:"#344054" }} onClick={() => { if (!window.confirm(`Promote ${c.email} to administrator?`)) return; request(async () => { await API.patch(`/admin/admins/${c._id}/role`, { role:"admin" }, { headers }); await loadAll(); }); }}>Promote to admin</button>{customerOrders[c._id] && <div><b>Order history</b>{customerOrders[c._id].map(o => <p key={o._id}>#{o._id.slice(-8)} · ₹{o.totalAmount} · {o.paymentStatus} · {o.orderStatus}</p>)}</div>}</div>)}</>}
 
+        {tab === "texts" && <section style={card}>
+          <h2>Page texts</h2>
+          <p>Type your own wording under any text. Leave a box empty to keep the original.</p>
+          <input style={field} placeholder="Search a text..." value={textSearch} onChange={e => setTextSearch(e.target.value)} />
+          <button type="button" style={button} disabled={busy} onClick={saveTexts}>Save page texts</button>
+          {PAGE_TEXTS.filter(text => `${text} ${settings.texts?.[textKey(text)] || ""}`.toLowerCase().includes(textSearch.toLowerCase())).map(text =>
+            <label key={text} style={label}>{text}
+              <input style={field} value={settings.texts?.[textKey(text)] || ""} onChange={e => setSettings(old => ({ ...old, texts: { ...old.texts, [textKey(text)]: e.target.value } }))} />
+            </label>)}
+          <button type="button" style={button} disabled={busy} onClick={saveTexts}>Save page texts</button>
+        </section>}
         {tab === "coupons" && <><section style={card}><h2>{coupon._id ? "Edit coupon" : "Create coupon"}</h2><form onSubmit={saveCoupon}><label style={label}>Code<input style={field} value={coupon.code} onChange={e => setCoupon({ ...coupon, code:e.target.value.toUpperCase() })} required /></label><label style={label}>Description<input style={field} value={coupon.description} onChange={e => setCoupon({ ...coupon, description:e.target.value })} /></label><label style={label}>Discount type<select style={field} value={coupon.discountType} onChange={e => setCoupon({ ...coupon, discountType:e.target.value })}><option value="percentage">Percentage</option><option value="fixed">Fixed rupees</option></select></label>{["discountValue","minimumOrder","maxDiscount","usageLimit"].map(k => <label key={k} style={label}>{k}<input style={field} type="number" min="0" value={coupon[k]} onChange={e => setCoupon({ ...coupon, [k]:e.target.value })} /></label>)}<label style={label}>Expiry date<input style={field} type="date" value={coupon.expiresAt} onChange={e => setCoupon({ ...coupon, expiresAt:e.target.value })} /></label><button style={button}>{coupon._id ? "Save changes" : "Create coupon"}</button>{coupon._id && <button type="button" style={{ ...button, background:"#667085" }} onClick={() => setCoupon(EMPTY_COUPON)}>Cancel edit</button>}</form></section><h2>Coupons</h2>{coupons.map(c => <div key={c._id} style={card}><b>{c.code}</b> · {c.discountType === "percentage" ? `${c.discountValue}%` : `₹${c.discountValue}`} · Used {c.usedCount}/{c.usageLimit || "∞"}<p>{c.description} · {c.active ? "Active" : "Inactive"}</p><button style={button} onClick={() => request(async () => { await API.put(`/admin/coupons/${c._id}`, { active:!c.active }, { headers }); await loadAll(); })}>{c.active ? "Disable" : "Enable"}</button><button style={button} onClick={() => { setCoupon({ ...EMPTY_COUPON, ...c, expiresAt: c.expiresAt ? c.expiresAt.slice(0,10) : "" }); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Edit</button><button style={{ ...button, background:"#b42318" }} onClick={() => request(async () => { await API.delete(`/admin/coupons/${c._id}`, { headers }); await loadAll(); })}>Delete</button></div>)}</>}
 
         {tab === "payments" && <><h2>Payment records</h2>{orders.map(o => <div key={o._id} style={card}><b>Order #{o._id.slice(-8)}</b><p>Amount ₹{o.totalAmount} · Status {o.paymentStatus}</p><p>Razorpay payment ID: {o.paymentId || "—"}</p><p>Razorpay order ID: {o.razorpayOrderId || "—"}</p>{o.paymentStatus === "paid" && <button style={{ ...button, background:"#b42318" }} onClick={() => refund(o)}>Request full refund</button>}</div>)}</>}
