@@ -493,3 +493,22 @@ footer { color: #66806d; background: #edf5ed; padding-bottom: 110px; }
 .footer-socials { display: flex; justify-content: center; flex-wrap: wrap; gap: 16px; margin: 14px 0; }
 .footer-socials a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 @media (max-width: 700px) { .hero-image { width: min(80vw, 360px); max-height: 240px; } .pizza-image { height: 165px; } }
+
+/* Coupon banner, checkout coupon and surprise */
+.top-stack { position: sticky; top: 0; z-index: 800; }
+.top-stack .navbar { position: static; }
+.promo-banner { padding: 9px 12px; text-align: center; font-size: 14px; color: #fff; background: linear-gradient(90deg,#c2182b,#f4511e); }
+.promo-banner strong { font-size: 22px; margin-right: 6px; color: #ffe45c; }
+.coupon-box { margin: 16px 0; padding: 14px; border: 2px dashed var(--brand-primary); border-radius: 14px; }
+.coupon-row { display: flex; gap: 8px; margin-top: 8px; }
+.coupon-row input { flex: 1; min-width: 0; padding: 11px; border-radius: 8px; border: 1px solid #bbb; font-size: 16px; }
+.coupon-row button, .surprise-card button { padding: 11px 18px; border: 0; border-radius: 10px; background: var(--brand-primary); color: #fff; font-weight: 700; cursor: pointer; }
+.coupon-ok { color: #157347; } .coupon-bad { color: #b42318; }
+.surprise { position: fixed; inset: 0; z-index: 2000; display: grid; place-items: center; padding: 20px; background: rgba(20,0,10,.75); overflow: hidden; }
+.surprise-card { position: relative; z-index: 1; max-width: 360px; padding: 28px 22px; text-align: center; border-radius: 24px; background: #fff; color: #222; animation: surprise-pop .5s cubic-bezier(.2,1.6,.4,1); }
+.surprise-card h2 { margin: 0; font-size: 56px; color: #c2182b; }
+.surprise-card button { margin: 6px; }
+.confetti { position: absolute; top: -20px; width: 9px; height: 15px; animation: confetti-fall 2.6s linear 2 both; }
+@keyframes surprise-pop { from { transform: scale(.4); opacity: 0; } }
+@keyframes confetti-fall { to { transform: translateY(105vh) rotate(720deg); } }
+@media (prefers-reduced-motion: reduce) { .confetti { display: none; } .surprise-card { animation: none; } }
