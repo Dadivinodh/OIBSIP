@@ -411,8 +411,8 @@ router.post("/coupons", async (req, res) => {
   try {
     const { code, description, discountType, discountValue, minimumOrder, maxDiscount, usageLimit, expiresAt, active } = req.body;
     const normalized = String(code || "").trim().toUpperCase();
-    if (!/^[A-Z0-9_-]{3,24}$/.test(normalized)) {
-      return res.status(400).json({ message: "Coupon code must be 3-24 letters, numbers, _ or -" });
+    if (!/^[A-Z0-9_-]{1,24}$/.test(normalized)) {
+      return res.status(400).json({ message: "Coupon code must be 1-24 letters, numbers, _ or -" });
     }
     const value = Number(discountValue);
     if (!Number.isFinite(value) || value <= 0 || (discountType === "percentage" && value > 100)) {
@@ -435,7 +435,11 @@ router.put("/coupons/:id", async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ message: "Invalid coupon ID" });
     const updates = { ...req.body };
     delete updates.usedCount;
-    if (updates.code) updates.code = String(updates.code).trim().toUpperCase();
+    if (updates.code !== undefined) {
+      updates.code = String(updates.code).trim().toUpperCase();
+      if (!/^[A-Z0-9_-]{1,24}$/.test(updates.code)) return res.status(400).json({ message: "Coupon code must be 1-24 letters, numbers, _ or -" });
+    }
+    if (updates.discountType === "percentage" && Number(updates.discountValue) > 100) return res.status(400).json({ message: "Enter a valid discount value" });
     const coupon = await Coupon.findByIdAndUpdate(req.params.id, { $set: updates }, { new: true, runValidators: true });
     if (!coupon) return res.status(404).json({ message: "Coupon not found" });
     res.json({ message: "Coupon updated", coupon });
