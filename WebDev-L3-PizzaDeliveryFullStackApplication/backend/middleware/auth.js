@@ -51,4 +51,11 @@ const adminOnly = (req, res, next) => {
   });
 };
 
-module.exports = { protect, adminOnly };
+// Guests pass through; a real token is still fully checked.
+const optionalAuth = (req, res, next) => {
+  const header = req.headers.authorization;
+  if (!header || header === "Bearer null") return next();
+  return protect(req, res, next);
+};
+
+module.exports = { protect, adminOnly, optionalAuth };
