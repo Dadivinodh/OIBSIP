@@ -29,6 +29,7 @@ const websiteSettingsSchema = new mongoose.Schema({
     youtube: { type: String, default: "" }
   },
   audioSounds: { type: mongoose.Schema.Types.Mixed, default: {} },
+  texts: { type: mongoose.Schema.Types.Mixed, default: {} },
   audioVolume: { type: Number, default: 0.65, min: 0, max: 1 },
   maintenanceMode: { type: Boolean, default: false }
 }, { timestamps: true });
