@@ -1,4 +1,5 @@
 
+import { textKey } from "./texts";
 import React, { useEffect, useMemo, useState } from "react";
 import API from "./api";
 import { io } from "socket.io-client";
@@ -58,9 +59,12 @@ const loadRazorpay = () =>
     document.body.appendChild(script);
   });
 
+let TEXTS = {};
+const t = (text) => TEXTS[textKey(text)] || text;
+
 export default function App() {
   const playSound = (key) => {
-    const url = websiteSettings.audioSounds?.[key] || websiteSettings.audioSounds?.buttonClick;
+    const url = websiteSettings.audioSounds?.[key] || (key.startsWith("pizza_") && websiteSettings.audioSounds?.addToCart) || websiteSettings.audioSounds?.buttonClick;
     if (!url || key === "none") return;
     try {
       const audio = new Audio(url);
@@ -72,6 +76,7 @@ export default function App() {
 
   const [pizzas, setPizzas] = useState([]);
   const [websiteSettings, setWebsiteSettings] = useState({ siteName: "PizzaHub", tagline: "Fresh pizza, delivered with love.", audioSounds: {}, audioVolume: 0.65, maintenanceMode: false });
+  TEXTS = websiteSettings.texts || {};
   const [cart, setCart] = useState([]);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All");
@@ -194,7 +199,7 @@ export default function App() {
         const response = await API.get("/pizzas");
         setPizzas(response.data.pizzas || []);
       } catch {
-        setError("Unable to load pizzas. Please try again.");
+        setError(t("Unable to load pizzas. Please try again."));
       } finally {
         setLoading(false);
       }
@@ -215,7 +220,7 @@ export default function App() {
           setAuthMode("login");
           setAuthMessage(
             response.data.message ||
-            "Email verified successfully! Please login."
+            t("Email verified successfully! Please login.")
           );
           window.history.replaceState({}, "", "/");
         })
@@ -223,7 +228,7 @@ export default function App() {
           setShowLogin(true);
           setAuthError(
             err.response?.data?.message ||
-            "Email verification failed."
+            t("Email verification failed.")
           );
         });
     }
@@ -359,7 +364,7 @@ export default function App() {
   const applyCoupon = async () => {
     setCouponError("");
     setAppliedCoupon(null);
-    if (!couponInput.trim()) return setCouponError("Enter a coupon code.");
+    if (!couponInput.trim()) return setCouponError(t("Enter a coupon code."));
     setCouponBusy(true);
     try {
       const { data } = await API.post(
@@ -373,7 +378,7 @@ export default function App() {
         playSurprise();
       }
     } catch (err) {
-      setCouponError(err.response?.data?.message || "Unable to apply this coupon.");
+      setCouponError(err.response?.data?.message || t("Unable to apply this coupon."));
     } finally {
       setCouponBusy(false);
     }
@@ -409,7 +414,7 @@ export default function App() {
 
         setAuthMessage(
           response.data.message ||
-          "Registration successful! Check your email for verification."
+          t("Registration successful! Check your email for verification.")
         );
 
         setAuthMode("login");
@@ -443,7 +448,7 @@ export default function App() {
 
         setAuthMessage(
           response.data.message ||
-          "If your account exists, a password reset email has been sent."
+          t("If your account exists, a password reset email has been sent.")
         );
       } else if (authMode === "reset") {
         const token = new URLSearchParams(
@@ -465,7 +470,7 @@ export default function App() {
 
         setAuthMessage(
           response.data.message ||
-          "Password reset successful! Please login."
+          t("Password reset successful! Please login.")
         );
 
         setAuthMode("login");
@@ -477,7 +482,7 @@ export default function App() {
       setAuthError(
         err.response?.data?.message ||
         err.message ||
-        "Something went wrong. Please try again."
+        t("Something went wrong. Please try again.")
       );
     } finally {
       setAuthLoading(false);
@@ -495,7 +500,7 @@ export default function App() {
     setPassword("");
     setShowCart(false);
     openAuth("login");
-    setAuthMessage("You have logged out successfully.");
+    setAuthMessage(t("You have logged out successfully."));
   };
 
   // LOAD CUSTOMER ORDERS
@@ -518,7 +523,7 @@ export default function App() {
     } catch (err) {
       setOrdersError(
         err.response?.data?.message ||
-        "Unable to load your orders. Please try again."
+        t("Unable to load your orders. Please try again.")
       );
     } finally {
       setOrdersLoading(false);
@@ -531,12 +536,12 @@ export default function App() {
     setCheckoutMessage("");
 
     if (cart.length === 0) {
-      setCheckoutError("Your cart is empty.");
+      setCheckoutError(t("Your cart is empty."));
       return;
     }
 
     if (!loggedInUser && !deliveryAddress.trim()) {
-      setCheckoutError("Please add a delivery address.");
+      setCheckoutError(t("Please add a delivery address."));
       return;
     }
 
@@ -603,7 +608,7 @@ export default function App() {
 
         handler: async function (response) {
           try {
-            setCheckoutMessage("Verifying your payment...");
+            setCheckoutMessage(t("Verifying your payment..."));
 
             const verifyResponse = await API.post(
               "/payments/verify",
@@ -659,7 +664,7 @@ export default function App() {
             setCheckoutError(
               err.response?.data?.message ||
               err.message ||
-              "Payment verification failed. Please contact support with your payment ID."
+              t("Payment verification failed. Please contact support with your payment ID.")
             );
           } finally {
             setCheckoutLoading(false);
@@ -671,7 +676,7 @@ export default function App() {
             setCheckoutLoading(false);
             setCheckoutMessage("");
             setCheckoutError(
-              "Payment was cancelled. Your order is still pending."
+              t("Payment was cancelled. Your order is still pending.")
             );
           }
         }
@@ -684,7 +689,7 @@ export default function App() {
 
         setCheckoutError(
           response.error?.description ||
-          "Payment failed. Please try again."
+          t("Payment failed. Please try again.")
         );
       });
 
@@ -693,7 +698,7 @@ export default function App() {
       setCheckoutError(
         err.response?.data?.message ||
         err.message ||
-        "Unable to start checkout. Please try again."
+        t("Unable to start checkout. Please try again.")
       );
 
       setCheckoutLoading(false);
@@ -707,51 +712,51 @@ export default function App() {
   return (
     <div className="app">
       {celebrate && (
-        <div className="surprise" role="dialog" aria-modal="true" aria-label="Coupon surprise">
+        <div className="surprise" role="dialog" aria-modal="true" aria-label={t("Coupon surprise")}>
           {Array.from({ length: 40 }, (_, i) => (
             <i key={i} className="confetti" style={{ left: `${(i * 37) % 100}%`, animationDelay: `${(i % 10) * 0.15}s`, background: ["#ffd23f", "#ff5a36", "#2ec4b6", "#fff"][i % 4] }} />
           ))}
           <div className="surprise-card">
-            <p><s>20% OFF</s></p>
-            <h2>25% OFF!</h2>
-            <p>Surprise! You got an extra 5% discount.</p>
-            <p><strong>“20 percent kadu 25 tisukondi.”</strong></p>
+            <p><s>{t("20% OFF")}</s></p>
+            <h2>{t("25% OFF!")}</h2>
+            <p>{t("Surprise! You got an extra 5% discount.")}</p>
+            <p><strong>{t("“20 percent kadu 25 tisukondi.”")}</strong></p>
             {websiteSettings.audioSounds?.couponSurprise && (
-              <button type="button" data-audio="none" onClick={playSurprise}>🔊 Play again</button>
+              <button type="button" data-audio="none" onClick={playSurprise}>{t("🔊 Play again")}</button>
             )}
-            <button type="button" onClick={() => setCelebrate(false)}>Continue</button>
+            <button type="button" onClick={() => setCelebrate(false)}>{t("Continue")}</button>
           </div>
         </div>
       )}
 
       {/* NAVIGATION */}
       <div className="top-stack">
-      <div className="promo-banner"><strong>20% OFF</strong> your pizza order. Apply your coupon at checkout.</div>
+      <div className="promo-banner"><strong>{t("20% OFF")}</strong> {" "}{t("your pizza order. Apply your coupon at checkout.")}</div>
       <header className="navbar">
         <a className="brand" href="#home">
           {websiteSettings.logoUrl ? <img className="brand-logo" src={websiteSettings.logoUrl} alt="" /> : "🍕"} {websiteSettings.siteName || "PizzaHub"}
         </a>
 
         <nav>
-          <a href="#home">Home</a>
-          <a href="#menu">Our Menu</a>
-          <a href="#about-footer">About</a>
+          <a href="#home">{t("Home")}</a>
+          <a href="#menu">{t("Our Menu")}</a>
+          <a href="#about-footer">{t("About")}</a>
         </nav>
 
         <div>
           {loggedInUser ? (
             <>
-              <span>Hi, {loggedInUser.name}</span>
+              <span>{t("Hi,")}{" "} {loggedInUser.name}</span>
 
               <button
                 className="login-button"
                 onClick={loadMyOrders}
               >
-                My Orders
+                {t("My Orders")}
               </button>
 
               <button className="login-button" onClick={logout}>
-                Logout
+                {t("Logout")}
               </button>
             </>
           ) : (
@@ -759,7 +764,7 @@ export default function App() {
               className="login-button"
               onClick={() => openAuth("login")}
             >
-              Login / Register
+              {t("Login / Register")}
             </button>
           )}
 
@@ -767,7 +772,7 @@ export default function App() {
             className="login-button"
             onClick={() => setShowCart(true)}
           >
-            🛒 Cart ({totalItems})
+            {t("🛒 Cart (")}{totalItems})
           </button>
         </div>
       </header>
@@ -778,7 +783,7 @@ export default function App() {
         <section className="hero" id="home">
           <div className="hero-content">
             <p className="eyebrow">
-              FRESHLY BAKED • ALWAYS DELICIOUS
+              {t("FRESHLY BAKED • ALWAYS DELICIOUS")}
             </p>
 
             <h1>{websiteSettings.heroTitle || "Happiness is a slice of pizza."}</h1>
@@ -788,24 +793,24 @@ export default function App() {
             </p>
 
             <a className="primary-button" href="#menu">
-              Order Now →
+              {t("Order Now →")}
             </a>
           </div>
 
-          {websiteSettings.heroImage ? <img className="hero-image" src={websiteSettings.heroImage} alt="Featured PizzaHub pizza" /> : <div className="hero-pizza">🍕</div>}
+          {websiteSettings.heroImage ? <img className="hero-image" src={websiteSettings.heroImage} alt={t("Featured PizzaHub pizza")} /> : <div className="hero-pizza">🍕</div>}
         </section>
 
         {/* MENU */}
         <section className="menu-section" id="menu">
           <div className="section-heading">
-            <p className="eyebrow">MADE WITH LOVE</p>
+            <p className="eyebrow">{t("MADE WITH LOVE")}</p>
             <h2>{websiteSettings.menuTitle || "Our Delicious Menu"}</h2>
             <p>{websiteSettings.menuSubtitle || "Fresh flavours, delivered to your door."}</p>
           </div>
 
           <input
             type="search"
-            placeholder="Search your favourite pizza..."
+            placeholder={t("Search your favourite pizza...")}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -822,11 +827,11 @@ export default function App() {
             ))}
           </div>
 
-          {loading && <p>Loading delicious pizzas...</p>}
+          {loading && <p>{t("Loading delicious pizzas...")}</p>}
           {error && <p>{error}</p>}
 
           {!loading && !error && filteredPizzas.length === 0 && (
-            <p>No pizzas found. Try another search.</p>
+            <p>{t("No pizzas found. Try another search.")}</p>
           )}
 
           <div className="pizza-grid">
@@ -842,14 +847,14 @@ export default function App() {
                 <div className="pizza-card-bottom">
                   <strong>₹{pizza.price}</strong>
 
-                  {Number(pizza.stockQuantity ?? 100) < 1 ? <button type="button" disabled>Out of stock</button> : cart.find((item) => item.cartId === pizza._id) ? (
+                  {Number(pizza.stockQuantity ?? 100) < 1 ? <button type="button" disabled>{t("Out of stock")}</button> : cart.find((item) => item.cartId === pizza._id) ? (
                     <div className="menu-quantity" aria-label={`Quantity of ${pizza.name}`}>
-                      <button type="button" onClick={() => changeQuantity(pizza._id, -1)} aria-label="Decrease quantity">−</button>
+                      <button type="button" onClick={() => changeQuantity(pizza._id, -1)} aria-label={t("Decrease quantity")}>−</button>
                       <strong>{cart.find((item) => item.cartId === pizza._id).quantity}</strong>
-                      <button type="button" onClick={() => addToCart(pizza)} aria-label="Increase quantity">+</button>
+                      <button type="button" onClick={() => addToCart(pizza)} aria-label={t("Increase quantity")}>+</button>
                     </div>
                   ) : (
-                    <button data-audio="addToCart" onClick={() => addToCart(pizza)}>Add +</button>
+                    <button data-audio={`pizza_${pizza._id}`} onClick={() => addToCart(pizza)}>{t("Add +")}</button>
                   )}
                 </div>
               </article>
@@ -860,7 +865,7 @@ export default function App() {
         {/* CUSTOM PIZZA SECTION */}
         <section className="custom-section" id="about">
           <div>
-            <p className="eyebrow">YOUR PIZZA, YOUR RULES</p>
+            <p className="eyebrow">{t("YOUR PIZZA, YOUR RULES")}</p>
 
             <h2>{websiteSettings.customTitle || "Create Your Own Pizza"}</h2>
 
@@ -868,7 +873,7 @@ export default function App() {
           </div>
 
           <button onClick={() => setShowBuilder(true)}>
-            Start Building →
+            {t("Start Building →")}
           </button>
         </section>
       </main>
@@ -878,21 +883,21 @@ export default function App() {
         {totalItems > 0 ? (
           <button className="dock-main" onClick={() => setShowCart(true)}>
             <span className="dock-icon">🛒</span>
-            <span className="dock-copy"><strong>{totalItems} item{totalItems === 1 ? "" : "s"} in your cart</strong><small>Tap to review and checkout</small></span>
+            <span className="dock-copy"><strong>{totalItems} {" "}{t("item")}{totalItems === 1 ? "" : "s"} {" "}{t("in your cart")}</strong><small>{t("Tap to review and checkout")}</small></span>
             <strong className="dock-total">₹{totalPrice}</strong>
-            <span className="dock-action">View cart →</span>
+            <span className="dock-action">{t("View cart →")}</span>
           </button>
         ) : myOrders.length > 0 ? (
           <button className="dock-main" onClick={() => setShowOrders(true)}>
             <span className="dock-icon">📦</span>
-            <span className="dock-copy"><strong>Latest order · {myOrders[0].orderStatus || "Order Received"}</strong><small>Payment: {myOrders[0].paymentStatus || "pending"}</small></span>
-            <span className="dock-action">Track order →</span>
+            <span className="dock-copy"><strong>{t("Latest order ·")}{" "} {myOrders[0].orderStatus || t("Order Received")}</strong><small>{t("Payment:")}{" "} {myOrders[0].paymentStatus || t("pending")}</small></span>
+            <span className="dock-action">{t("Track order →")}</span>
           </button>
         ) : (
           <button className="dock-main dock-empty" onClick={() => setShowCart(true)}>
             <span className="dock-icon">🛍️</span>
-            <span className="dock-copy"><strong>Your cart is ready</strong><small>Add your favourite pizza to get started</small></span>
-            <span className="dock-action">Explore menu →</span>
+            <span className="dock-copy"><strong>{t("Your cart is ready")}</strong><small>{t("Add your favourite pizza to get started")}</small></span>
+            <span className="dock-action">{t("Explore menu →")}</span>
           </button>
         )}
       </div>
@@ -905,7 +910,7 @@ export default function App() {
         <div className="footer-socials">
           {Object.entries(websiteSettings.socialLinks || {}).filter(([, url]) => typeof url === "string" && /^https?:\/\//i.test(url.trim())).map(([name, url]) => <a key={name} href={url} target="_blank" rel="noreferrer">{name.charAt(0).toUpperCase() + name.slice(1)}</a>)}
         </div>
-        <small>Pizza Delivery Full-Stack Application</small>
+        <small>{t("Pizza Delivery Full-Stack Application")}</small>
       </footer>
 
       {/* CUSTOMER ORDER HISTORY AND TRACKING */}
@@ -920,7 +925,7 @@ export default function App() {
               overflowY: "auto"
             }}
           >
-            <button type="button" className="modal-back-button" onClick={() => setShowOrders(false)}>← Back to menu</button>
+            <button type="button" className="modal-back-button" onClick={() => setShowOrders(false)}>{t("← Back to menu")}</button>
             <button
               className="close-button"
               onClick={() => setShowOrders(false)}
@@ -928,12 +933,12 @@ export default function App() {
               ✕
             </button>
 
-            <h2>📦 My Orders</h2>
+            <h2>{t("📦 My Orders")}</h2>
 
-            <p>View your orders and delivery progress.</p>
+            <p>{t("View your orders and delivery progress.")}</p>
 
             {ordersLoading && (
-              <p>Loading your orders...</p>
+              <p>{t("Loading your orders...")}</p>
             )}
 
             {ordersError && (
@@ -945,7 +950,7 @@ export default function App() {
             {!ordersLoading &&
               !ordersError &&
               myOrders.length === 0 && (
-                <p>You haven't placed any orders yet.</p>
+                <p>{t("You haven't placed any orders yet.")}</p>
               )}
 
             {!ordersLoading &&
@@ -964,18 +969,18 @@ export default function App() {
                 return (
                   <div className="tracking-card" key={order._id}>
                     <h3>
-                      Order #{order._id.slice(-8)}
+                      {t("Order #")}{order._id.slice(-8)}
                     </h3>
 
                     <p>
-                      <strong>Date:</strong>{" "}
+                      <strong>{t("Date:")}</strong>{" "}
                       {new Date(
                         order.createdAt
                       ).toLocaleString()}
                     </p>
 
                     <p>
-                      <strong>Items:</strong>
+                      <strong>{t("Items:")}</strong>
                     </p>
 
                     {order.items.map((item) => (
@@ -985,14 +990,14 @@ export default function App() {
                       </p>
                     ))}
 
-                    {order.discount > 0 && <p>Coupon {order.couponCode}: −₹{order.discount}</p>}
+                    {order.discount > 0 && <p>{t("Coupon")}{" "} {order.couponCode}: −₹{order.discount}</p>}
 
                     <h3>
-                      Total: ₹{order.totalAmount}
+                      {t("Total: ₹")}{order.totalAmount}
                     </h3>
 
                     <p>
-                      <strong>Payment:</strong>{" "}
+                      <strong>{t("Payment:")}</strong>{" "}
                       <span
                         style={{
                           color:
@@ -1009,12 +1014,12 @@ export default function App() {
                     </p>
 
                     <p>
-                      <strong>Order status:</strong>{" "}
+                      <strong>{t("Order status:")}</strong>{" "}
                       {order.orderStatus}
                     </p>
 
                     <p>
-                      <strong>Delivery address:</strong>{" "}
+                      <strong>{t("Delivery address:")}</strong>{" "}
                       {order.deliveryAddress}
                     </p>
 
@@ -1022,17 +1027,17 @@ export default function App() {
 
                     <div className="tracking-heading">
                       <div>
-                        <span className="tracking-kicker">LIVE ORDER TRACKING</span>
-                        <h3>Delivery journey</h3>
+                        <span className="tracking-kicker">{t("LIVE ORDER TRACKING")}</span>
+                        <h3>{t("Delivery journey")}</h3>
                       </div>
                       <span className={`status-pill ${order.orderStatus === "Delivered" ? "is-done" : order.orderStatus === "Cancelled" ? "is-cancelled" : "is-live"}`}>
-                        {order.orderStatus === "Delivered" ? "Delivered" : order.orderStatus === "Cancelled" ? "Cancelled" : "● Live update"}
+                        {order.orderStatus === "Delivered" ? t("Delivered") : order.orderStatus === "Cancelled" ? t("Cancelled") : t("● Live update")}
                       </span>
                     </div>
 
                     {order.orderStatus === "Cancelled" ? (
                       <p style={{ color: "red" }}>
-                        ❌ This order has been cancelled.
+                        {t("❌ This order has been cancelled.")}
                       </p>
                     ) : (
                       <div className="tracking-timeline">
@@ -1049,7 +1054,7 @@ export default function App() {
                               <span className="tracking-dot">{completed ? "✓" : index + 1}</span>
                               <div className="tracking-step-copy">
                                 <strong>{stage}</strong>
-                                <small>{currentStage === index ? "Your order is at this stage" : completed ? "Completed" : "Coming up next"}</small>
+                                <small>{currentStage === index ? t("Your order is at this stage") : completed ? t("Completed") : t("Coming up next")}</small>
                               </div>
                             </div>
                           );
@@ -1060,9 +1065,9 @@ export default function App() {
                 );
               })}
 
-            <p className="tracking-live-note">● Status updates automatically. Keep this screen open for live progress.</p>
+            <p className="tracking-live-note">{t("● Status updates automatically. Keep this screen open for live progress.")}</p>
             <button className="primary-button" style={{ width: "100%", marginTop: "20px" }} onClick={loadMyOrders} disabled={ordersLoading}>
-              {ordersLoading ? "Refreshing..." : "Refresh Orders"}
+              {ordersLoading ? t("Refreshing...") : t("Refresh Orders")}
             </button>
           </div>
         </div>
@@ -1080,7 +1085,7 @@ export default function App() {
               overflowY: "auto"
             }}
           >
-            <button type="button" className="modal-back-button" onClick={() => setShowBuilder(false)}>← Back to menu</button>
+            <button type="button" className="modal-back-button" onClick={() => setShowBuilder(false)}>{t("← Back to menu")}</button>
             <button
               className="close-button"
               onClick={() => setShowBuilder(false)}
@@ -1088,11 +1093,11 @@ export default function App() {
               ✕
             </button>
 
-            <h2>🍕 Build Your Own Pizza</h2>
+            <h2>{t("🍕 Build Your Own Pizza")}</h2>
 
-            <p>Choose your favourite ingredients.</p>
+            <p>{t("Choose your favourite ingredients.")}</p>
 
-            <h3>1. Choose your base</h3>
+            <h3>{t("1. Choose your base")}</h3>
 
             {bases.map((item) => (
               <label
@@ -1111,7 +1116,7 @@ export default function App() {
 
             <hr />
 
-            <h3>2. Choose your sauce</h3>
+            <h3>{t("2. Choose your sauce")}</h3>
 
             {sauces.map((item) => (
               <label
@@ -1130,7 +1135,7 @@ export default function App() {
 
             <hr />
 
-            <h3>3. Choose your cheese</h3>
+            <h3>{t("3. Choose your cheese")}</h3>
 
             {cheeses.map((item) => (
               <label
@@ -1149,9 +1154,9 @@ export default function App() {
 
             <hr />
 
-            <h3>4. Select your vegetables</h3>
+            <h3>{t("4. Select your vegetables")}</h3>
 
-            <p>You can select multiple vegetables.</p>
+            <p>{t("You can select multiple vegetables.")}</p>
 
             {vegetables.map((item) => (
               <label
@@ -1176,20 +1181,20 @@ export default function App() {
                 borderRadius: "10px"
               }}
             >
-              <h3>Your Pizza Summary</h3>
+              <h3>{t("Your Pizza Summary")}</h3>
 
-              <p>Base: {selectedBase}</p>
-              <p>Sauce: {selectedSauce}</p>
-              <p>Cheese: {selectedCheese}</p>
+              <p>{t("Base:")}{" "} {selectedBase}</p>
+              <p>{t("Sauce:")}{" "} {selectedSauce}</p>
+              <p>{t("Cheese:")}{" "} {selectedCheese}</p>
 
               <p>
-                Vegetables:{" "}
+                {t("Vegetables:")}{" "}
                 {selectedVegetables.length
                   ? selectedVegetables.join(", ")
-                  : "None selected"}
+                  : t("None selected")}
               </p>
 
-              <h2>Total: ₹{customPrice}</h2>
+              <h2>{t("Total: ₹")}{customPrice}</h2>
             </div>
 
             <button
@@ -1200,7 +1205,7 @@ export default function App() {
               }}
               onClick={addCustomPizza}
             >
-              Add Custom Pizza to Cart — ₹{customPrice}
+              {t("Add Custom Pizza to Cart — ₹")}{customPrice}
             </button>
           </div>
         </div>
@@ -1218,7 +1223,7 @@ export default function App() {
               overflowY: "auto"
             }}
           >
-            <button type="button" className="modal-back-button" onClick={() => setShowCart(false)}>← Back to menu</button>
+            <button type="button" className="modal-back-button" onClick={() => setShowCart(false)}>{t("← Back to menu")}</button>
             <button
               className="close-button"
               onClick={() => setShowCart(false)}
@@ -1226,12 +1231,12 @@ export default function App() {
               ✕
             </button>
 
-            <p className="auth-eyebrow">YOUR ORDER</p>
-            <h2>Your Shopping Cart 🛒</h2>
-            <p className="checkout-subtitle">Review your pizzas, add delivery details and complete your order securely.</p>
+            <p className="auth-eyebrow">{t("YOUR ORDER")}</p>
+            <h2>{t("Your Shopping Cart 🛒")}</h2>
+            <p className="checkout-subtitle">{t("Review your pizzas, add delivery details and complete your order securely.")}</p>
 
             {cart.length === 0 && (
-              <p>Your cart is empty.</p>
+              <p>{t("Your cart is empty.")}</p>
             )}
 
             {cart.map((item) => (
@@ -1244,13 +1249,13 @@ export default function App() {
 
                 {item.isCustom && (
                   <div>
-                    <p>Base: {item.customization.base}</p>
-                    <p>Sauce: {item.customization.sauce}</p>
-                    <p>Cheese: {item.customization.cheese}</p>
+                    <p>{t("Base:")}{" "} {item.customization.base}</p>
+                    <p>{t("Sauce:")}{" "} {item.customization.sauce}</p>
+                    <p>{t("Cheese:")}{" "} {item.customization.cheese}</p>
 
                     <p>
-                      Vegetables:{" "}
-                      {item.customization.vegetables.join(", ") || "None"}
+                      {t("Vegetables:")}{" "}
+                      {item.customization.vegetables.join(", ") || t("None")}
                     </p>
                   </div>
                 )}
@@ -1277,25 +1282,25 @@ export default function App() {
 
             {cart.length > 0 && (
               <div className="coupon-box">
-                <label htmlFor="coupon-code">Have a coupon?</label>
+                <label htmlFor="coupon-code">{t("Have a coupon?")}</label>
                 <div className="coupon-row">
-                  <input id="coupon-code" value={couponInput} maxLength={24} placeholder="Enter code"
+                  <input id="coupon-code" value={couponInput} maxLength={24} placeholder={t("Enter code")}
                     disabled={checkoutLoading}
                     onChange={(e) => { setCouponInput(e.target.value.toUpperCase()); setAppliedCoupon(null); setCouponError(""); }}
                     onKeyDown={(e) => e.key === "Enter" && applyCoupon()} />
                   {coupon ? (
-                    <button type="button" disabled={checkoutLoading} onClick={() => { setAppliedCoupon(null); setCouponInput(""); }}>Remove</button>
+                    <button type="button" disabled={checkoutLoading} onClick={() => { setAppliedCoupon(null); setCouponInput(""); }}>{t("Remove")}</button>
                   ) : (
-                    <button type="button" data-audio="none" disabled={couponBusy || checkoutLoading} onClick={applyCoupon}>{couponBusy ? "Checking..." : "Apply"}</button>
+                    <button type="button" data-audio="none" disabled={couponBusy || checkoutLoading} onClick={applyCoupon}>{couponBusy ? t("Checking...") : t("Apply")}</button>
                   )}
                 </div>
                 {couponError && <p className="coupon-bad" role="alert">{couponError}</p>}
-                {coupon && <p className="coupon-ok" role="status">{coupon.code} applied. You save ₹{coupon.discount}.</p>}
+                {coupon && <p className="coupon-ok" role="status">{coupon.code} {" "}{t("applied. You save ₹")}{coupon.discount}.</p>}
               </div>
             )}
 
-            {coupon && <p>Subtotal: ₹{coupon.subtotal}<br />Discount: −₹{coupon.discount}</p>}
-            <h3>Total: ₹{payable}</h3>
+            {coupon && <p>{t("Subtotal: ₹")}{coupon.subtotal}<br />{t("Discount: −₹")}{coupon.discount}</p>}
+            <h3>{t("Total: ₹")}{payable}</h3>
 
             {cart.length > 0 && (
               <>
@@ -1306,12 +1311,12 @@ export default function App() {
                     margin: "15px 0 8px"
                   }}
                 >
-                  Delivery Address {loggedInUser && <span className="optional-label">Optional</span>}
+                  {t("Delivery Address")}{" "} {loggedInUser && <span className="optional-label">{t("Optional")}</span>}
                 </label>
 
                 <textarea
                   id="delivery-address"
-                  placeholder={loggedInUser ? "Add a delivery address (optional)" : "Add your delivery address"}
+                  placeholder={loggedInUser ? t("Add a delivery address (optional)") : t("Add your delivery address")}
                   value={deliveryAddress}
                   onChange={(e) =>
                     setDeliveryAddress(e.target.value)
@@ -1348,7 +1353,7 @@ export default function App() {
                   onClick={handleCheckout}
                 >
                   {checkoutLoading
-                    ? "Processing..."
+                    ? t("Processing...")
                     : `Proceed to Payment — ₹${payable}`}
                 </button>
 
@@ -1358,8 +1363,7 @@ export default function App() {
                     marginTop: "10px"
                   }}
                 >
-                  Secure payment through Razorpay Test Mode.
-                  No real money is charged in test mode.
+                  {t("Secure payment through Razorpay Test Mode. No real money is charged in test mode.")}
                 </p>
               </>
             )}
@@ -1371,7 +1375,7 @@ export default function App() {
       {showLogin && (
         <div className="modal-backdrop auth-backdrop" onClick={() => setShowLogin(false)}>
           <div className="modal auth-modal" onClick={(e) => e.stopPropagation()}>
-            <button type="button" className="modal-back-button" onClick={() => setShowLogin(false)}>← Back</button>
+            <button type="button" className="modal-back-button" onClick={() => setShowLogin(false)}>{t("← Back")}</button>
             <button
               className="close-button"
               onClick={() => setShowLogin(false)}
@@ -1379,15 +1383,15 @@ export default function App() {
               ✕
             </button>
             <div className="auth-brand-mark">🍕</div>
-            <p className="auth-eyebrow">{websiteSettings.siteName || "PizzaHub"} · FRESHLY MADE</p>
+            <p className="auth-eyebrow">{websiteSettings.siteName || "PizzaHub"} {" "}{t("· FRESHLY MADE")}</p>
             <h2>
               {authMode === "register" && (websiteSettings.registerTitle || "Create your account")}
               {authMode === "login" && (websiteSettings.loginTitle || `Welcome back to ${websiteSettings.siteName || "PizzaHub"}`)}
-              {authMode === "forgot" && "Forgot Password?"}
-              {authMode === "reset" && "Create New Password"}
+              {authMode === "forgot" && t("Forgot Password?")}
+              {authMode === "reset" && t("Create New Password")}
             </h2>
             <p className="auth-intro">
-              {authMode === "register" ? (websiteSettings.registerSubtitle || "Join us and make your next meal special.") : authMode === "login" ? (websiteSettings.loginSubtitle || "Sign in to order your favourites and follow every delivery.") : "We'll help you get back into your account."}
+              {authMode === "register" ? (websiteSettings.registerSubtitle || "Join us and make your next meal special.") : authMode === "login" ? (websiteSettings.loginSubtitle || "Sign in to order your favourites and follow every delivery.") : t("We'll help you get back into your account.")}
             </p>
 
             {authMessage && (
@@ -1406,7 +1410,7 @@ export default function App() {
               {authMode === "register" && (
                 <input
                   type="text"
-                  placeholder="Your full name"
+                  placeholder={t("Your full name")}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   required
@@ -1416,7 +1420,7 @@ export default function App() {
               {authMode !== "reset" && (
                 <input
                   type="email"
-                  placeholder="Email address"
+                  placeholder={t("Email address")}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   required
@@ -1430,8 +1434,8 @@ export default function App() {
                   type="password"
                   placeholder={
                     authMode === "reset"
-                      ? "New password"
-                      : "Password"
+                      ? t("New password")
+                      : t("Password")
                   }
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -1444,7 +1448,7 @@ export default function App() {
                 authMode === "reset") && (
                 <input
                   type="password"
-                  placeholder="Confirm password"
+                  placeholder={t("Confirm password")}
                   value={confirmPassword}
                   onChange={(e) =>
                     setConfirmPassword(e.target.value)
@@ -1460,43 +1464,43 @@ export default function App() {
                 disabled={authLoading}
               >
                 {authLoading
-                  ? "Please wait..."
+                  ? t("Please wait...")
                   : authMode === "register"
-                    ? "Create Account"
+                    ? t("Create Account")
                     : authMode === "forgot"
-                      ? "Send Reset Link"
+                      ? t("Send Reset Link")
                       : authMode === "reset"
-                        ? "Reset Password"
-                        : "Login"}
+                        ? t("Reset Password")
+                        : t("Login")}
               </button>
             </form>
 
             {authMode === "login" && (
               <>
                 <p>
-                  Don't have an account?{" "}
+                  {t("Don't have an account?")}{" "}
                   <button
                     onClick={() => openAuth("register")}
                   >
-                    Register
+                    {t("Register")}
                   </button>
                 </p>
 
                 <button
                   onClick={() => openAuth("forgot")}
                 >
-                  Forgot Password?
+                  {t("Forgot Password?")}
                 </button>
               </>
             )}
 
             {authMode === "register" && (
               <p>
-                Already have an account?{" "}
+                {t("Already have an account?")}{" "}
                 <button
                   onClick={() => openAuth("login")}
                 >
-                  Login
+                  {t("Login")}
                 </button>
               </p>
             )}
@@ -1507,7 +1511,7 @@ export default function App() {
                 <button
                   onClick={() => openAuth("login")}
                 >
-                  Back to Login
+                  {t("Back to Login")}
                 </button>
               </p>
             )}
