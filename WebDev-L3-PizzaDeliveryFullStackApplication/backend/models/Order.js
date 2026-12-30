@@ -6,7 +6,7 @@ const orderSchema = new mongoose.Schema(
     user: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
-      required: true
+      default: null
     },
 
     items: [
@@ -42,6 +42,11 @@ const orderSchema = new mongoose.Schema(
         }
       }
     ],
+
+    guestContact: { type: String, default: "" },
+    subtotal: { type: Number, default: 0, min: 0 },
+    discount: { type: Number, default: 0, min: 0 },
+    couponCode: { type: String, default: "" },
 
     totalAmount: {
       type: Number,
