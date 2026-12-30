@@ -4,10 +4,11 @@ const router = express.Router();
 const Razorpay = require("razorpay");
 const crypto = require("crypto");
 
-const { protect } = require("../middleware/auth");
+const { optionalAuth } = require("../middleware/auth");
 const Order = require("../models/Order");
 const Inventory = require("../models/Inventory");
 const Pizza = require("../models/Pizza");
+const Coupon = require("../models/Coupon");
 
 const razorpay =
   process.env.RAZORPAY_KEY_ID &&
@@ -19,7 +20,7 @@ const razorpay =
     : null;
 
 // CREATE RAZORPAY PAYMENT ORDER
-router.post("/create-order", protect, async (req, res) => {
+router.post("/create-order", optionalAuth, async (req, res) => {
   try {
     if (!razorpay) {
       return res.status(503).json({
@@ -37,7 +38,7 @@ router.post("/create-order", protect, async (req, res) => {
 
     const order = await Order.findOne({
       _id: orderId,
-      user: req.user._id
+      user: req.user?._id || null
     });
 
     if (!order) {
@@ -135,7 +136,7 @@ router.post("/create-order", protect, async (req, res) => {
 });
 
 // VERIFY PAYMENT
-router.post("/verify", protect, async (req, res) => {
+router.post("/verify", optionalAuth, async (req, res) => {
   try {
     if (!razorpay) {
       return res.status(503).json({
@@ -152,7 +153,7 @@ router.post("/verify", protect, async (req, res) => {
 
     const order = await Order.findOne({
       _id: orderId,
-      user: req.user._id
+      user: req.user?._id || null
     });
 
     if (!order ||
@@ -287,6 +288,14 @@ router.post("/verify", protect, async (req, res) => {
           }
         }
 
+        // Count coupon use only once, when the payment succeeds.
+        if (freshOrder.couponCode) {
+          await Coupon.updateOne({ code: freshOrder.couponCode }, { $inc: { usedCount: 1 } }, { session });
+        }
+
+        if (!freshOrder.user) {
+          freshOrder.guestContact = [payment.contact, payment.email].filter(Boolean).join(" · ");
+        }
         freshOrder.paymentStatus = "paid";
         freshOrder.paymentId = razorpay_payment_id;
         freshOrder.orderStatus = "Order Received";
