@@ -61,7 +61,7 @@ const loadRazorpay = () =>
 export default function App() {
   const playSound = (key) => {
     const url = websiteSettings.audioSounds?.[key] || websiteSettings.audioSounds?.buttonClick;
-    if (!url) return;
+    if (!url || key === "none") return;
     try {
       const audio = new Audio(url);
       audio.volume = Math.max(0, Math.min(1, Number(websiteSettings.audioVolume ?? 0.65)));
@@ -331,6 +331,54 @@ export default function App() {
     0
   );
 
+  // COUPON: an applied quote is only valid for the cart it was priced on.
+  const [couponInput, setCouponInput] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState(null);
+  const [couponError, setCouponError] = useState("");
+  const [couponBusy, setCouponBusy] = useState(false);
+  const [celebrate, setCelebrate] = useState(false);
+  const cartKey = JSON.stringify(cart.map((i) => [i.cartId, i.quantity]));
+  const coupon = appliedCoupon?.cartKey === cartKey ? appliedCoupon : null;
+  const payable = coupon ? coupon.totalAmount : totalPrice;
+
+  const toOrderItems = () => cart.map((item) => ({
+    pizzaId: item.isCustom ? undefined : item._id,
+    isCustom: item.isCustom === true,
+    quantity: item.quantity,
+    customization: item.isCustom ? item.customization : undefined
+  }));
+
+  const playSurprise = () => {
+    const url = websiteSettings.audioSounds?.couponSurprise;
+    if (!url) return;
+    const audio = new Audio(url);
+    audio.volume = Math.max(0, Math.min(1, Number(websiteSettings.audioVolume ?? 0.65)));
+    audio.play().catch(() => {});
+  };
+
+  const applyCoupon = async () => {
+    setCouponError("");
+    setAppliedCoupon(null);
+    if (!couponInput.trim()) return setCouponError("Enter a coupon code.");
+    setCouponBusy(true);
+    try {
+      const { data } = await API.post(
+        "/orders",
+        { items: toOrderItems(), couponCode: couponInput, quoteOnly: true },
+        { headers: authHeaders() }
+      );
+      setAppliedCoupon({ ...data, cartKey });
+      if (data.surprise) {
+        setCelebrate(true);
+        playSurprise();
+      }
+    } catch (err) {
+      setCouponError(err.response?.data?.message || "Unable to apply this coupon.");
+    } finally {
+      setCouponBusy(false);
+    }
+  };
+
   // OPEN AUTHENTICATION
   const openAuth = (mode = "login") => {
     setAuthMode(mode);
@@ -482,15 +530,13 @@ export default function App() {
     setCheckoutError("");
     setCheckoutMessage("");
 
-    if (!loggedInUser || !localStorage.getItem("token")) {
-      setShowCart(false);
-      openAuth("login");
-      setAuthMessage("Please login before placing your order.");
+    if (cart.length === 0) {
+      setCheckoutError("Your cart is empty.");
       return;
     }
 
-    if (cart.length === 0) {
-      setCheckoutError("Your cart is empty.");
+    if (!loggedInUser && !deliveryAddress.trim()) {
+      setCheckoutError("Please add a delivery address.");
       return;
     }
 
@@ -506,19 +552,13 @@ export default function App() {
       }
 
       // CREATE ORDER IN BACKEND
-      const orderItems = cart.map((item) => ({
-        pizzaId: item.isCustom ? undefined : item._id,
-        isCustom: item.isCustom === true,
-        quantity: item.quantity,
-        customization: item.isCustom
-          ? item.customization
-          : undefined
-      }));
+      const orderItems = toOrderItems();
 
       const orderResponse = await API.post(
         "/orders",
         {
           items: orderItems,
+          couponCode: coupon?.code,
           deliveryAddress: deliveryAddress.trim()
         },
         { headers: authHeaders() }
@@ -553,8 +593,8 @@ export default function App() {
         order_id: paymentData.id,
 
         prefill: {
-          name: loggedInUser.name || "",
-          email: loggedInUser.email || ""
+          name: loggedInUser?.name || "",
+          email: loggedInUser?.email || ""
         },
 
         theme: {
@@ -584,6 +624,8 @@ export default function App() {
             }
 
             setCart([]);
+            setAppliedCoupon(null);
+            setCouponInput("");
             setDeliveryAddress("");
             setShowCart(false);
             if (verifyResponse.data.order) {
@@ -606,7 +648,7 @@ export default function App() {
             setCheckoutError("");
 
             alert(
-              "Payment successful! Your pizza order has been confirmed."
+              `Payment successful! Your order ${savedOrder._id} is confirmed. Please save this order ID.`
             );
 
             // Refresh order history if it is open
@@ -664,7 +706,27 @@ export default function App() {
 
   return (
     <div className="app">
+      {celebrate && (
+        <div className="surprise" role="dialog" aria-modal="true" aria-label="Coupon surprise">
+          {Array.from({ length: 40 }, (_, i) => (
+            <i key={i} className="confetti" style={{ left: `${(i * 37) % 100}%`, animationDelay: `${(i % 10) * 0.15}s`, background: ["#ffd23f", "#ff5a36", "#2ec4b6", "#fff"][i % 4] }} />
+          ))}
+          <div className="surprise-card">
+            <p><s>20% OFF</s></p>
+            <h2>25% OFF!</h2>
+            <p>Surprise! You got an extra 5% discount.</p>
+            <p><strong>“20 percent kadu 25 tisukondi.”</strong></p>
+            {websiteSettings.audioSounds?.couponSurprise && (
+              <button type="button" data-audio="none" onClick={playSurprise}>🔊 Play again</button>
+            )}
+            <button type="button" onClick={() => setCelebrate(false)}>Continue</button>
+          </div>
+        </div>
+      )}
+
       {/* NAVIGATION */}
+      <div className="top-stack">
+      <div className="promo-banner"><strong>20% OFF</strong> your pizza order. Apply your coupon at checkout.</div>
       <header className="navbar">
         <a className="brand" href="#home">
           {websiteSettings.logoUrl ? <img className="brand-logo" src={websiteSettings.logoUrl} alt="" /> : "🍕"} {websiteSettings.siteName || "PizzaHub"}
@@ -709,6 +771,7 @@ export default function App() {
           </button>
         </div>
       </header>
+      </div>
 
       <main>
         {/* HERO */}
@@ -921,6 +984,8 @@ export default function App() {
                         {" — "}₹{item.price * item.quantity}
                       </p>
                     ))}
+
+                    {order.discount > 0 && <p>Coupon {order.couponCode}: −₹{order.discount}</p>}
 
                     <h3>
                       Total: ₹{order.totalAmount}
@@ -1210,7 +1275,27 @@ export default function App() {
               </div>
             ))}
 
-            <h3>Total: ₹{totalPrice}</h3>
+            {cart.length > 0 && (
+              <div className="coupon-box">
+                <label htmlFor="coupon-code">Have a coupon?</label>
+                <div className="coupon-row">
+                  <input id="coupon-code" value={couponInput} maxLength={24} placeholder="Enter code"
+                    disabled={checkoutLoading}
+                    onChange={(e) => { setCouponInput(e.target.value.toUpperCase()); setAppliedCoupon(null); setCouponError(""); }}
+                    onKeyDown={(e) => e.key === "Enter" && applyCoupon()} />
+                  {coupon ? (
+                    <button type="button" disabled={checkoutLoading} onClick={() => { setAppliedCoupon(null); setCouponInput(""); }}>Remove</button>
+                  ) : (
+                    <button type="button" data-audio="none" disabled={couponBusy || checkoutLoading} onClick={applyCoupon}>{couponBusy ? "Checking..." : "Apply"}</button>
+                  )}
+                </div>
+                {couponError && <p className="coupon-bad" role="alert">{couponError}</p>}
+                {coupon && <p className="coupon-ok" role="status">{coupon.code} applied. You save ₹{coupon.discount}.</p>}
+              </div>
+            )}
+
+            {coupon && <p>Subtotal: ₹{coupon.subtotal}<br />Discount: −₹{coupon.discount}</p>}
+            <h3>Total: ₹{payable}</h3>
 
             {cart.length > 0 && (
               <>
@@ -1221,12 +1306,12 @@ export default function App() {
                     margin: "15px 0 8px"
                   }}
                 >
-                  Delivery Address <span className="optional-label">Optional</span>
+                  Delivery Address {loggedInUser && <span className="optional-label">Optional</span>}
                 </label>
 
                 <textarea
                   id="delivery-address"
-                  placeholder="Add a delivery address (optional)"
+                  placeholder={loggedInUser ? "Add a delivery address (optional)" : "Add your delivery address"}
                   value={deliveryAddress}
                   onChange={(e) =>
                     setDeliveryAddress(e.target.value)
@@ -1240,12 +1325,6 @@ export default function App() {
                     boxSizing: "border-box"
                   }}
                 />
-
-                {!loggedInUser && (
-                  <p>
-                    Please login before placing your order.
-                  </p>
-                )}
 
                 {checkoutError && (
                   <p style={{ color: "red" }}>
@@ -1270,7 +1349,7 @@ export default function App() {
                 >
                   {checkoutLoading
                     ? "Processing..."
-                    : `Proceed to Payment — ₹${totalPrice}`}
+                    : `Proceed to Payment — ₹${payable}`}
                 </button>
 
                 <p
