@@ -5,7 +5,8 @@ const mongoose = require("mongoose");
 const Order = require("../models/Order");
 const Pizza = require("../models/Pizza");
 const Inventory = require("../models/Inventory");
-const { protect } = require("../middleware/auth");
+const Coupon = require("../models/Coupon");
+const { protect, optionalAuth } = require("../middleware/auth");
 
 const router = express.Router();
 
@@ -45,7 +46,7 @@ const VEGETABLE_PRICES = {
 };
 
 // PLACE A NEW ORDER
-router.post("/", protect, async (req, res) => {
+router.post("/", optionalAuth, async (req, res) => {
   try {
     const { items, deliveryAddress } = req.body;
 
@@ -221,8 +222,46 @@ router.post("/", protect, async (req, res) => {
       }
     }
 
+    // Coupon is checked and priced here; client amounts are never used.
+    const couponCode = String(req.body.couponCode || "").trim().toUpperCase();
+    const subtotal = totalAmount;
+    let discount = 0;
+    let coupon = null;
+
+    if (couponCode) {
+      coupon = await Coupon.findOne({ code: couponCode });
+      let problem = "";
+      if (!coupon || !coupon.active) problem = "Invalid coupon code.";
+      // Expiry is a date, valid through the end of that day (UTC).
+      else if (coupon.expiresAt && coupon.expiresAt.getTime() + 86400000 <= Date.now()) problem = "This coupon has expired.";
+      else if (coupon.usageLimit && coupon.usedCount >= coupon.usageLimit) problem = "This coupon has reached its usage limit.";
+      else if (subtotal < coupon.minimumOrder) problem = `Add ₹${coupon.minimumOrder - subtotal} more to use this coupon.`;
+      if (problem) return res.status(400).json({ message: problem });
+
+      discount = coupon.discountType === "percentage"
+        ? Math.round(subtotal * coupon.discountValue) / 100
+        : coupon.discountValue;
+      if (coupon.maxDiscount) discount = Math.min(discount, coupon.maxDiscount);
+      totalAmount = Math.round((subtotal - discount) * 100) / 100;
+      if (totalAmount < 1) return res.status(400).json({ message: "This coupon cannot reduce the order below ₹1." });
+    }
+
+    if (req.body.quoteOnly === true) {
+      if (!coupon) return res.status(400).json({ message: "Enter a coupon code." });
+      const surprise = coupon.discountType === "percentage" && coupon.discountValue === 25 &&
+        discount === Math.round(subtotal * 25) / 100;
+      return res.json({ code: couponCode, subtotal, discount, totalAmount, surprise });
+    }
+
+    if (!req.user && !safeDeliveryAddress) {
+      return res.status(400).json({ message: "Please add a delivery address." });
+    }
+
     const order = await Order.create({
-      user: req.user._id,
+      subtotal,
+      discount,
+      couponCode,
+      user: req.user?._id || null,
       items: orderItems,
       totalAmount,
       deliveryAddress: safeDeliveryAddress,
