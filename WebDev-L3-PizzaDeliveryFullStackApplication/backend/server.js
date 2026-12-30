@@ -33,7 +33,8 @@ app.use(cors({
 }));
 
 app.use(express.json());
-app.use("/uploads", express.static(path.join(__dirname, "uploads")));
+// Let the frontend (a different origin) load uploaded images and audio.
+app.use("/uploads", helmet.crossOriginResourcePolicy({ policy: "cross-origin" }), express.static(path.join(__dirname, "uploads")));
 
 const io = new Server(server, {
   cors: {
