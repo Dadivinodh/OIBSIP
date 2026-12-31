@@ -512,3 +512,5 @@ footer { color: #66806d; background: #edf5ed; padding-bottom: 110px; }
 @keyframes surprise-pop { from { transform: scale(.4); opacity: 0; } }
 @keyframes confetti-fall { to { transform: translateY(105vh) rotate(720deg); } }
 @media (prefers-reduced-motion: reduce) { .confetti { display: none; } .surprise-card { animation: none; } }
+.category-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.category-filters button { padding: 8px 16px; border: 0; cursor: pointer; }
