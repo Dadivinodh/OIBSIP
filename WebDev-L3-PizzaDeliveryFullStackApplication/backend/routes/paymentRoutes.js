@@ -9,6 +9,7 @@ const Order = require("../models/Order");
 const Inventory = require("../models/Inventory");
 const Pizza = require("../models/Pizza");
 const Coupon = require("../models/Coupon");
+const sendLowStockAlerts = require("../utils/lowStockAlerts");
 
 const razorpay =
   process.env.RAZORPAY_KEY_ID &&
@@ -304,6 +305,9 @@ router.post("/verify", optionalAuth, async (req, res) => {
     } finally {
       await session.endSession();
     }
+
+    // Email the admin right away; not awaited, so the customer never waits.
+    sendLowStockAlerts();
 
     const updatedOrder = await Order.findById(order._id);
 
