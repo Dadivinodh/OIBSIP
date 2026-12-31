@@ -30,6 +30,7 @@ router.get("/", async (req, res) => {
       address: settings.address,
       aboutText: settings.aboutText,
       socialLinks: settings.socialLinks,
+      texts: settings.texts || {},
       audioSounds: settings.audioSounds || {},
       audioVolume: settings.audioVolume ?? 0.65,
       maintenanceMode: settings.maintenanceMode
