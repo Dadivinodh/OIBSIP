@@ -5,7 +5,13 @@ const sendEmail = require("./sendEmail");
 async function sendLowStockAlerts() {
   try {
   const recipient = process.env.ADMIN_ALERT_EMAIL;
-  if (!recipient) return;
+  if (!recipient) {
+    console.warn("Low-stock email skipped: ADMIN_ALERT_EMAIL is not set.");
+    return;
+  }
+  // Restocked items can alert again the next time they run low.
+  await Inventory.updateMany({ lowStockAlertSent: true, $expr: { $gt: ["$quantity", "$lowStockThreshold"] } }, { $set: { lowStockAlertSent: false } });
+  await Pizza.updateMany({ lowStockAlertSent: true, $expr: { $gt: ["$stockQuantity", "$lowStockThreshold"] } }, { $set: { lowStockAlertSent: false } });
   const alerts = [];
 
   const ingredients = await Inventory.find({
