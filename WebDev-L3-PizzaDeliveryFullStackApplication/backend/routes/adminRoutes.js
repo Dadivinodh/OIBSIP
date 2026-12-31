@@ -10,6 +10,7 @@ const Order = require("../models/Order");
 const Pizza = require("../models/Pizza");
 const User = require("../models/User");
 const Coupon = require("../models/Coupon");
+const sendLowStockAlerts = require("../utils/lowStockAlerts");
 const WebsiteSettings = require("../models/WebsiteSettings");
 const Razorpay = require("razorpay");
 const multer = require("multer");
@@ -35,6 +36,14 @@ const upload = multer({
 
 // All routes below require admin authorization
 router.use(protect, adminOnly);
+
+// Re-check stock after the admin changes inventory or pizzas.
+router.use(["/inventory", "/pizzas"], (req, res, next) => {
+  if (req.method !== "GET") {
+    res.on("finish", () => { if (res.statusCode < 400) sendLowStockAlerts(); });
+  }
+  next();
+});
 
 // Admin uploads image/audio files directly from the device.
 router.post("/upload", (req, res, next) => {
