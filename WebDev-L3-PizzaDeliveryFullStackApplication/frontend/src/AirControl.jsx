@@ -169,6 +169,36 @@ function Tracker({ mode }) {
 
 const clean = (text) => text.toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim();
 
+const NUMBERS = { five: "5", ten: "10", fifteen: "15", twenty: "20", "twenty five": "25", thirty: "30", fifty: "50" };
+
+// "enter 20 as a coupon code", "apply coupon save 10" → types the code and presses Apply.
+function applyCoupon(words) {
+  let code = words.replace(/\b(please|enter|apply|type|use|put|add|as|is|a|an|the|my|in|coupon|code)\b/g, " ").replace(/\s+/g, " ").trim();
+  code = NUMBERS[code] || code.replace(/ /g, "");
+  if (!code) return false;
+
+  const fill = () => {
+    const input = document.getElementById("coupon-code");
+    if (!input) return false;
+    // React only notices a typed value when it is set this way.
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, code.toUpperCase());
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    setTimeout(() => {
+      const button = input.parentElement.querySelector("button");
+      if (button && button.textContent.trim() !== "Remove") button.click();
+    }, 300);
+    return true;
+  };
+
+  if (fill()) return true;
+  // Cart is closed: open it first.
+  const cart = [...document.querySelectorAll("button")].find((b) => /cart \(/i.test(b.textContent));
+  if (!cart) return false;
+  cart.click();
+  setTimeout(fill, 500);
+  return true;
+}
+
 function runCommand(said) {
   const words = clean(said);
   const scope = [...document.querySelectorAll(".modal-backdrop")].pop() || document;
@@ -176,6 +206,7 @@ function runCommand(said) {
   const find = (text) => buttons.find((b) => clean(b.textContent).includes(text));
   const click = (el) => { el?.click(); return Boolean(el); };
 
+  if (words.includes("coupon")) return applyCoupon(words);
   if (words.includes("scroll down")) { scrollPage(window.innerHeight * 0.6); return true; }
   if (words.includes("scroll up")) { scrollPage(-window.innerHeight * 0.6); return true; }
   if (/\b(close|back)\b/.test(words)) return click(scope.querySelector(".modal-back-button"));
@@ -203,8 +234,13 @@ function Voice({ onStop }) {
     let active = true;
     listener.lang = "en-IN";
     listener.continuous = true;
+    listener.interimResults = true;
+    listener.onstart = () => setStatus((old) => (/^(✓|Not found)/.test(old) ? old : "Listening... speak now"));
     listener.onresult = (e) => {
-      const said = e.results[e.results.length - 1][0].transcript;
+      const result = e.results[e.results.length - 1];
+      const said = result[0].transcript;
+      // Show the words while the person is still speaking; act when the sentence ends.
+      if (!result.isFinal) return setStatus(`Hearing: ${said}`);
       if (clean(said).includes("stop listening")) return onStop();
       setStatus(`${runCommand(said) ? "✓" : "Not found:"} ${said}`);
     };
