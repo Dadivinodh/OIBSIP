@@ -356,6 +356,7 @@ function Voice({ onStop, language }) {
 
 export default function AirControl() {
   const [open, setOpen] = useState(false);
+  const [away, setAway] = useState(false);
   const [camera, setCamera] = useState(null);
   const [voice, setVoice] = useState(false);
   const [language, setLanguage] = useState("en-IN");
@@ -365,7 +366,10 @@ export default function AirControl() {
 
   return (
     <>
+      {away ? <button type="button" className="air-hide show" data-audio="none" aria-label="Show controls" onClick={() => setAway(false)}>›</button> : <>
+      <button type="button" className="air-hide" data-audio="none" aria-label="Hide controls" onClick={() => { setAway(true); setOpen(false); setCamera(null); setVoice(false); }}>✕</button>
       <button type="button" className="air-toggle" data-audio="none" aria-expanded={open} onClick={() => setOpen(!open)}>🎛 Controls</button>
+      </>}
       {open && (
         <div className="air-menu">
           {option("✋ Hand", camera === "hand", () => setCamera(camera === "hand" ? null : "hand"))}
