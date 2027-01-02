@@ -1,0 +1,6 @@
+.air-toggle { position: fixed; left: 10px; bottom: 90px; z-index: 1500; padding: 10px 14px; border: 0; border-radius: 999px; background: #173b2a; color: #fff; font-weight: 700; cursor: pointer; }
+.air-panel { position: fixed; left: 10px; bottom: 138px; z-index: 1500; width: 140px; padding: 6px; border-radius: 14px; background: rgba(0,0,0,.8); color: #fff; text-align: center; font-size: 11px; pointer-events: none; }
+.air-panel video { width: 100%; border-radius: 10px; transform: scaleX(-1); }
+.air-panel p { margin: 4px 0 0; color: #fff; }
+.air-dot { position: fixed; top: 0; left: 0; z-index: 3000; width: 26px; height: 26px; margin: -13px 0 0 -13px; border: 3px solid #fff; border-radius: 50%; background: rgba(232,93,4,.8); box-shadow: 0 0 10px #0008; pointer-events: none; }
+.air-dot.pinch { background: #16834a; scale: .7; }
