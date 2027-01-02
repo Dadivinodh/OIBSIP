@@ -343,7 +343,7 @@ router.put("/settings", async (req, res) => {
       "menuTitle", "menuSubtitle", "customTitle", "customSubtitle",
       "loginTitle", "loginSubtitle", "registerTitle", "registerSubtitle",
       "contactEmail", "contactPhone", "address", "aboutText",
-      "socialLinks", "audioSounds", "audioVolume", "maintenanceMode", "texts"
+      "socialLinks", "audioSounds", "audioVolume", "maintenanceMode", "texts", "layout"
     ];
     const updates = {};
     for (const key of allowed) {
