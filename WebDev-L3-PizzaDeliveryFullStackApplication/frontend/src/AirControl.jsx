@@ -2,77 +2,147 @@ import React, { useEffect, useRef, useState } from "react";
 import "./air.css";
 
 const CDN = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
-const MODEL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+const MODELS = "https://storage.googleapis.com/mediapipe-models";
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const limit = (v, max) => Math.max(0, Math.min(max, v));
+const CLICKABLE = "button, a, input, textarea, label";
 
-// Control the page with a hand in front of the camera. Video never leaves the device.
-export default function AirControl() {
-  const [on, setOn] = useState(false);
-  const [status, setStatus] = useState("");
+// Snap to a nearby control, so pointing does not need to be exact.
+function targetAt(x, y) {
+  for (const r of [0, 18, 34]) {
+    for (const [dx, dy] of [[0, 0], [0, -1], [0, 1], [-1, 0], [1, 0]]) {
+      const el = document.elementFromPoint(x + dx * r, y + dy * r)?.closest(CLICKABLE);
+      if (el && !el.disabled) return el;
+    }
+  }
+  return null;
+}
+
+function press(el) {
+  if (!el) return;
+  if (el.matches("input:not([type=radio]):not([type=checkbox]), textarea")) el.focus();
+  else el.click();
+}
+
+function scrollPage(amount, x = window.innerWidth / 2, y = window.innerHeight / 2) {
+  let el = document.elementFromPoint(x, y);
+  const modal = document.querySelector(".modal-backdrop .modal");
+  if (modal) el = modal;
+  while (el && el !== document.body && el !== document.documentElement) {
+    if (el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY)) return el.scrollBy(0, amount);
+    el = el.parentElement;
+  }
+  window.scrollBy({ top: amount, behavior: "instant" });
+}
+
+// Hand or face tracking with the front camera. Video never leaves the device.
+function Tracker({ mode }) {
+  const [status, setStatus] = useState("Starting camera...");
   const video = useRef(null);
   const dot = useRef(null);
 
   useEffect(() => {
-    if (!on) return;
-    let stopped = false, frame, stream, hands;
-    let x = window.innerWidth / 2, y = window.innerHeight / 2, pinched = true, lastY = null;
+    let stopped = false, frame, stream, model, hover = null, since = 0, done = false;
+    let x = window.innerWidth / 2, y = window.innerHeight / 2;
+    let pinched = true, lastY = null, center = null, closedAt = 0;
 
-    const scroll = (amount) => {
-      let el = document.elementFromPoint(x, y);
-      while (el && el !== document.body) {
-        if (el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY)) return el.scrollBy(0, amount);
-        el = el.parentElement;
+    const highlight = (el) => {
+      if (el === hover) return;
+      hover?.classList.remove("air-hover");
+      el?.classList.add("air-hover");
+      hover = el;
+      since = performance.now();
+      done = false;
+    };
+
+    // Small movements are smoothed strongly (less shake); big ones follow quickly.
+    const moveTo = (tx, ty) => {
+      const d = Math.hypot(tx - x, ty - y);
+      if (d < 4) return;
+      const k = Math.min(0.6, 0.08 + d / 500);
+      x += (limit(tx, window.innerWidth - 1) - x) * k;
+      y += (limit(ty, window.innerHeight - 1) - y) * k;
+      dot.current.style.transform = `translate(${x}px, ${y}px)`;
+    };
+
+    const hand = (result) => {
+      const p = result.landmarks[0];
+      if (!p) { highlight(null); lastY = null; pinched = true; return; }
+      const size = dist(p[0], p[9]);
+      const up = (tip, joint) => dist(p[tip], p[0]) > dist(p[joint], p[0]) * 1.15;
+      const two = up(8, 6) && up(12, 10) && !up(16, 14) && !up(20, 18);
+      const ratio = dist(p[4], p[8]) / size;
+      const pinch = ratio < (pinched ? 0.55 : 0.35);
+
+      if (two) {
+        highlight(null);
+        if (lastY !== null) scrollPage((lastY - p[9].y) * window.innerHeight * 3, x, y);
+        lastY = p[9].y;
+      } else {
+        lastY = null;
+        // The knuckle stays still during a pinch; the cursor also freezes as fingers close.
+        if (ratio > 0.6) moveTo(((1 - p[5].x - 0.25) / 0.5) * window.innerWidth, ((p[5].y - 0.25) / 0.5) * window.innerHeight);
+        highlight(targetAt(x, y));
+        if (pinch && !pinched) press(hover);
       }
-      window.scrollBy({ top: amount, behavior: "instant" });
+      pinched = pinch;
+      dot.current.classList.toggle("pinch", pinch);
+    };
+
+    const face = (result) => {
+      const p = result.faceLandmarks[0];
+      if (!p) { highlight(null); return; }
+      const shape = (name) => result.faceBlendshapes[0].categories.find((c) => c.categoryName === name)?.score || 0;
+      const closed = shape("eyeBlinkLeft") > 0.5 && shape("eyeBlinkRight") > 0.5;
+      const now = performance.now();
+
+      if (closed) {
+        closedAt = closedAt || now;
+      } else {
+        const held = closedAt ? now - closedAt : 0;
+        closedAt = 0;
+        if (held > 350 && held < 1500) press(hover);
+        // Nose position between the cheeks shows where the head is turned.
+        const nose = { x: (p[1].x - p[234].x) / (p[454].x - p[234].x), y: (p[1].y - p[10].y) / (p[152].y - p[10].y) };
+        center = center || nose;
+        moveTo(window.innerWidth * (0.5 - (nose.x - center.x) * 4), window.innerHeight * (0.5 + (nose.y - center.y) * 7));
+        highlight(targetAt(x, y));
+        // Holding near the top or bottom edge scrolls.
+        if (y < window.innerHeight * 0.06) scrollPage(-8, x, y);
+        if (y > window.innerHeight * 0.94) scrollPage(8, x, y);
+        // Looking at one control for 2 seconds also clicks it.
+        if (hover && !done && now - since > 2000) { done = true; press(hover); }
+      }
     };
 
     const track = () => {
       if (stopped) return;
-      const points = hands.detectForVideo(video.current, performance.now()).landmarks[0];
-      if (points) {
-        // Use the middle of the camera picture so screen edges are easy to reach.
-        const reach = (v) => Math.max(0, Math.min(1, (v - 0.15) / 0.7));
-        x += (reach(1 - points[8].x) * (window.innerWidth - 1) - x) * 0.35;
-        y += (reach(points[8].y) * (window.innerHeight - 1) - y) * 0.35;
-        dot.current.style.transform = `translate(${x}px, ${y}px)`;
-
-        const size = dist(points[0], points[9]);
-        const up = (tip, joint) => dist(points[tip], points[0]) > dist(points[joint], points[0]) * 1.15;
-        const scrolling = up(8, 6) && up(12, 10) && !up(16, 14);
-        const pinch = dist(points[4], points[8]) < size * (pinched ? 0.45 : 0.28);
-
-        if (scrolling && lastY !== null) scroll((lastY - points[8].y) * window.innerHeight * 2.5);
-        lastY = scrolling ? points[8].y : null;
-
-        if (pinch && !pinched && !scrolling) {
-          const target = document.elementFromPoint(x, y)?.closest("button, a, input, textarea, label");
-          if (target) target.matches("input:not([type=radio]):not([type=checkbox]), textarea") ? target.focus() : target.click();
-        }
-        pinched = pinch;
-        dot.current.classList.toggle("pinch", pinch);
-      } else {
-        lastY = null;
-        pinched = true;
-      }
+      const result = model.detectForVideo(video.current, performance.now());
+      (mode === "hand" ? hand : face)(result);
       frame = requestAnimationFrame(track);
     };
 
     (async () => {
       try {
-        setStatus("Starting camera...");
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: 480 } });
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: 640 } });
         if (stopped) return stream.getTracks().forEach((t) => t.stop());
         video.current.srcObject = stream;
         await video.current.play();
-        setStatus("Loading hand tracking...");
-        const { FilesetResolver, HandLandmarker } = await import(/* @vite-ignore */ `${CDN}/vision_bundle.mjs`);
-        const files = await FilesetResolver.forVisionTasks(`${CDN}/wasm`);
-        hands = await HandLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: MODEL }, runningMode: "VIDEO", numHands: 1 });
-        if (stopped) return hands.close();
-        setStatus("Point to move · Pinch to click · Two fingers to scroll");
+        setStatus("Loading tracking...");
+        const vision = await import(/* @vite-ignore */ `${CDN}/vision_bundle.mjs`);
+        const files = await vision.FilesetResolver.forVisionTasks(`${CDN}/wasm`);
+        const name = mode === "hand" ? "hand_landmarker" : "face_landmarker";
+        const Task = mode === "hand" ? vision.HandLandmarker : vision.FaceLandmarker;
+        model = await Task.createFromOptions(files, {
+          baseOptions: { modelAssetPath: `${MODELS}/${name}/${name}/float16/1/${name}.task` },
+          runningMode: "VIDEO",
+          ...(mode === "hand" ? { numHands: 1 } : { numFaces: 1, outputFaceBlendshapes: true })
+        });
+        if (stopped) return model.close();
+        setStatus(mode === "hand" ? "Point · Pinch to click · Two fingers scroll" : "Move head · Close eyes briefly to click");
         track();
       } catch (error) {
-        console.error("Air control failed:", error);
+        console.error("Camera control failed:", error);
         setStatus("Could not start. Allow camera access and try again.");
       }
     })();
@@ -81,24 +151,97 @@ export default function AirControl() {
       stopped = true;
       cancelAnimationFrame(frame);
       stream?.getTracks().forEach((t) => t.stop());
-      hands?.close();
+      model?.close();
+      hover?.classList.remove("air-hover");
     };
-  }, [on]);
+  }, [mode]);
 
   return (
     <>
-      <button type="button" className="air-toggle" data-audio="none" onClick={() => setOn(!on)}>
-        {on ? "✋ Stop" : "✋ Air control"}
-      </button>
-      {on && (
-        <>
-          <div className="air-panel">
-            <video ref={video} muted playsInline />
-            <p role="status">{status}</p>
-          </div>
-          <div ref={dot} className="air-dot" />
-        </>
+      <div className="air-panel">
+        <video ref={video} muted playsInline />
+        <p role="status">{status}</p>
+      </div>
+      <div ref={dot} className="air-dot" />
+    </>
+  );
+}
+
+const clean = (text) => text.toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim();
+
+function runCommand(said) {
+  const words = clean(said);
+  const scope = [...document.querySelectorAll(".modal-backdrop")].pop() || document;
+  const buttons = [...scope.querySelectorAll("button, a")].filter((b) => !b.closest(".air-menu, .air-toggle"));
+  const find = (text) => buttons.find((b) => clean(b.textContent).includes(text));
+  const click = (el) => { el?.click(); return Boolean(el); };
+
+  if (words.includes("scroll down")) { scrollPage(window.innerHeight * 0.6); return true; }
+  if (words.includes("scroll up")) { scrollPage(-window.innerHeight * 0.6); return true; }
+  if (/\b(close|back)\b/.test(words)) return click(scope.querySelector(".modal-back-button"));
+  if (words.includes("cart")) return click(find("cart"));
+  if (words.includes("login")) return click(find("login"));
+  if (words.includes("menu")) { document.getElementById("menu")?.scrollIntoView({ behavior: "smooth" }); return true; }
+  if (words.startsWith("add ")) {
+    const name = words.slice(4);
+    const title = [...scope.querySelectorAll("h3")].find((h) => clean(h.textContent).includes(name));
+    let card = title?.parentElement;
+    while (card && !card.querySelector("button")) card = card.parentElement;
+    return click(card?.querySelector("button"));
+  }
+  const label = words.replace(/^(click|open|press) /, "");
+  return label.length > 1 && click(find(label));
+}
+
+function Voice({ onStop }) {
+  const [status, setStatus] = useState('Say "menu", "add Margherita", "open cart"');
+
+  useEffect(() => {
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Recognition) { setStatus("Voice control is not supported in this browser. Try Chrome."); return; }
+    const listener = new Recognition();
+    let active = true;
+    listener.lang = "en-IN";
+    listener.continuous = true;
+    listener.onresult = (e) => {
+      const said = e.results[e.results.length - 1][0].transcript;
+      if (clean(said).includes("stop listening")) return onStop();
+      setStatus(`${runCommand(said) ? "✓" : "Not found:"} ${said}`);
+    };
+    listener.onerror = (e) => {
+      if (["not-allowed", "service-not-allowed", "audio-capture"].includes(e.error)) {
+        active = false;
+        setStatus("Please allow microphone access.");
+      }
+    };
+    listener.onend = () => { if (active) setTimeout(() => active && listener.start(), 300); };
+    listener.start();
+    return () => { active = false; listener.abort(); };
+  }, []);
+
+  return <div className="air-voice" role="status">🎤 {status}</div>;
+}
+
+export default function AirControl() {
+  const [open, setOpen] = useState(false);
+  const [camera, setCamera] = useState(null);
+  const [voice, setVoice] = useState(false);
+  const option = (label, active, onClick) => (
+    <button type="button" data-audio="none" aria-pressed={active} className={active ? "on" : ""} onClick={() => { onClick(); setOpen(false); }}>{label}</button>
+  );
+
+  return (
+    <>
+      <button type="button" className="air-toggle" data-audio="none" aria-expanded={open} onClick={() => setOpen(!open)}>🎛 Controls</button>
+      {open && (
+        <div className="air-menu">
+          {option("✋ Hand", camera === "hand", () => setCamera(camera === "hand" ? null : "hand"))}
+          {option("👁 Eye / head", camera === "face", () => setCamera(camera === "face" ? null : "face"))}
+          {option("🎤 Voice", voice, () => setVoice(!voice))}
+        </div>
       )}
+      {camera && <Tracker key={camera} mode={camera} />}
+      {voice && <Voice onStop={() => setVoice(false)} />}
     </>
   );
 }
