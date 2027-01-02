@@ -1,8 +1,9 @@
-import React, { useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import modelUrl from "../sheru.glb?url";
 import "./effects.css";
 
 // Floating logo that tilts with a finger or mouse. Vertical swipes still scroll.
-export function FloatingIdol({ src, alt }) {
+function FlatIdol({ src, alt }) {
   const card = useRef(null);
   const tilt = (x, y) => {
     card.current.style.setProperty("--ry", `${x * 40}deg`);
@@ -33,6 +34,36 @@ export function PizzaMeter({ length }) {
         {Array.from({ length: 8 }, (_, i) => (
           <span key={i} className={i < slices ? "slice on" : "slice"} style={{ "--turn": `${i * 45}deg` }} />
         ))}
+      </div>
+    </div>
+  );
+}
+
+const VIEWER = "https://cdn.jsdelivr.net/npm/@google/model-viewer@4.0.0/dist/model-viewer.min.js";
+
+// Drag to rotate the 3D Sheru bhai. The flat logo shows until it can load, or if it fails.
+export function FloatingIdol({ src, alt }) {
+  const [ready, setReady] = useState(Boolean(window.customElements?.get("model-viewer")));
+
+  useEffect(() => {
+    if (ready || !window.customElements) return;
+    if (!document.querySelector(`script[src="${VIEWER}"]`)) {
+      const script = document.createElement("script");
+      script.type = "module";
+      script.src = VIEWER;
+      document.head.appendChild(script);
+    }
+    window.customElements.whenDefined("model-viewer").then(() => setReady(true));
+  }, [ready]);
+
+  if (!ready) return <FlatIdol src={src} alt={alt} />;
+
+  return (
+    <div className="idol">
+      <div className="idol-float">
+        <model-viewer class="idol-model" src={modelUrl} poster={src} alt={alt}
+          camera-controls="" auto-rotate="" disable-zoom="" disable-pan=""
+          touch-action="pan-y" interaction-prompt="none" shadow-intensity="1" />
       </div>
     </div>
   );
