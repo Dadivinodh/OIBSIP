@@ -10,3 +10,4 @@
 @keyframes idol-float { 50% { transform: translateY(-16px); } }
 @keyframes idol-shadow { 50% { transform: scale(.78); opacity: .6; } }
 @media (prefers-reduced-motion: reduce) { .idol-float, .idol-shadow { animation: none; } .idol-image, .slice, .pizza-disc { transition: none; } }
+.idol-model { width: min(80vw, 420px); height: 400px; background: transparent; cursor: grab; }
