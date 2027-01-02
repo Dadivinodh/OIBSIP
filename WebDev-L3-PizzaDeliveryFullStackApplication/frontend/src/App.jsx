@@ -1,6 +1,6 @@
 
 import { textKey } from "./texts";
-import { FloatingIdol, PizzaMeter } from "./Effects";
+import { FloatingIdol, PizzaMeter, SheruBuddy } from "./Effects";
 import React, { useEffect, useMemo, useState } from "react";
 import API from "./api";
 import { io } from "socket.io-client";
@@ -729,6 +729,12 @@ export default function App() {
           </div>
         </div>
       )}
+
+      <SheruBuddy
+        sound={websiteSettings.audioSounds?.sheruTap}
+        volume={websiteSettings.audioVolume}
+        image={websiteSettings.heroImage}
+      />
 
       {/* NAVIGATION */}
       <div className="top-stack">
