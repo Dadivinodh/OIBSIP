@@ -171,32 +171,46 @@ const clean = (text) => text.toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\
 
 const NUMBERS = { five: "5", ten: "10", fifteen: "15", twenty: "20", "twenty five": "25", thirty: "30", fifty: "50" };
 
-// "enter 20 as a coupon code", "apply coupon save 10" → types the code and presses Apply.
-function applyCoupon(words) {
-  let code = words.replace(/\b(please|enter|apply|type|use|put|add|as|is|a|an|the|my|in|coupon|code)\b/g, " ").replace(/\s+/g, " ").trim();
-  code = NUMBERS[code] || code.replace(/ /g, "");
-  if (!code) return false;
+function speak(text) {
+  if (!window.speechSynthesis) return;
+  window.speechSynthesis.cancel();
+  window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+}
 
-  const fill = () => {
+const COUPON_WORD = /\b(coupon|coupons|cupon|kupon|koopan|promo)\b/;
+
+// "enter coupon code 20" → types 20, presses Apply and reads the answer aloud.
+function applyCoupon(words, reply) {
+  let code = words
+    .replace(/\b(please|enter|apply|type|use|put|add|as|is|a|an|the|my|in|coupon|coupons|cupon|kupon|koopan|promo|code|cod|court|number|percent)\b/g, " ")
+    .replace(/\s+/g, " ").trim();
+  code = (NUMBERS[code] || code.replace(/ /g, "")).toUpperCase();
+  if (!code) return reply("Please say the code, for example, coupon code 20.");
+
+  const fill = (triedCart) => {
     const input = document.getElementById("coupon-code");
-    if (!input) return false;
+    if (!input) {
+      const cart = [...document.querySelectorAll("button")].find((b) => /cart \(/i.test(b.textContent));
+      if (triedCart || !cart) return reply("Your cart is empty. Add a pizza first.");
+      cart.click();
+      return setTimeout(() => fill(true), 600);
+    }
     // React only notices a typed value when it is set this way.
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, code.toUpperCase());
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, code);
     input.dispatchEvent(new Event("input", { bubbles: true }));
-    setTimeout(() => {
-      const button = input.parentElement.querySelector("button");
-      if (button && button.textContent.trim() !== "Remove") button.click();
-    }, 300);
-    return true;
-  };
+    input.scrollIntoView({ block: "center" });
+    reply(`Applying coupon ${code}`);
+    setTimeout(() => input.parentElement.querySelector("button")?.click(), 400);
 
-  if (fill()) return true;
-  // Cart is closed: open it first.
-  const cart = [...document.querySelectorAll("button")].find((b) => /cart \(/i.test(b.textContent));
-  if (!cart) return false;
-  cart.click();
-  setTimeout(fill, 500);
-  return true;
+    // Wait for the server (it can be slow to wake), then read its answer.
+    let tries = 0;
+    const timer = setInterval(() => {
+      const answer = document.querySelector(".coupon-ok, .coupon-bad");
+      if (answer) reply(answer.textContent.replace("₹", "rupees "));
+      if (answer || ++tries > 60) clearInterval(timer);
+    }, 500);
+  };
+  fill(false);
 }
 
 function runCommand(said) {
@@ -206,7 +220,6 @@ function runCommand(said) {
   const find = (text) => buttons.find((b) => clean(b.textContent).includes(text));
   const click = (el) => { el?.click(); return Boolean(el); };
 
-  if (words.includes("coupon")) return applyCoupon(words);
   if (words.includes("scroll down")) { scrollPage(window.innerHeight * 0.6); return true; }
   if (words.includes("scroll up")) { scrollPage(-window.innerHeight * 0.6); return true; }
   if (/\b(close|back)\b/.test(words)) return click(scope.querySelector(".modal-back-button"));
@@ -238,11 +251,21 @@ function Voice({ onStop }) {
     listener.onstart = () => setStatus((old) => (/^(✓|Not found)/.test(old) ? old : "Listening... speak now"));
     listener.onresult = (e) => {
       const result = e.results[e.results.length - 1];
+      // Do not listen to the website's own voice.
+      if (window.speechSynthesis?.speaking) return;
       const said = result[0].transcript;
       // Show the words while the person is still speaking; act when the sentence ends.
       if (!result.isFinal) return setStatus(`Hearing: ${said}`);
       if (clean(said).includes("stop listening")) return onStop();
-      setStatus(`${runCommand(said) ? "✓" : "Not found:"} ${said}`);
+      const words = clean(said);
+      const reply = (text) => { setStatus(`✓ ${text}`); speak(text); };
+      const couponOpen = document.getElementById("coupon-code");
+      // With the cart open, saying just a number also works.
+      if (COUPON_WORD.test(words) || /\bcode\b/.test(words) || (couponOpen && (NUMBERS[words] || /^\d+$/.test(words)))) {
+        return applyCoupon(words, reply);
+      }
+      if (runCommand(said)) reply(`Done: ${said}`);
+      else reply(`Sorry, I could not find ${said}`);
     };
     listener.onerror = (e) => {
       if (["not-allowed", "service-not-allowed", "audio-capture"].includes(e.error)) {
