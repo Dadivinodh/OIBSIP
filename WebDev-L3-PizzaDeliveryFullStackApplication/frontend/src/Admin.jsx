@@ -6,8 +6,8 @@ const EMPTY_STOCK = { name: "", category: "base", quantity: "", unit: "pieces", 
 import { PAGE_TEXTS, textKey } from "./texts";
 
 const EMPTY_COUPON = { code: "", description: "", discountType: "percentage", discountValue: 25, minimumOrder: 0, maxDiscount: 0, usageLimit: 0, expiresAt: "", active: true };
-const EMPTY_AUDIO = { buttonClick: "", login: "", register: "", addToCart: "", customPizza: "", cartOpen: "", checkout: "", paymentSuccess: "", orderUpdate: "", notification: "", couponSurprise: "" };
-const AUDIO_LABELS = { couponSurprise: "🎉 25% coupon surprise", buttonClick: "General button click", login: "Login", register: "Registration", addToCart: "Add to cart", customPizza: "Custom pizza", cartOpen: "Open cart", checkout: "Checkout", paymentSuccess: "Payment successful", orderUpdate: "Order status updated", notification: "Notification" };
+const EMPTY_AUDIO = { buttonClick: "", login: "", register: "", addToCart: "", customPizza: "", cartOpen: "", checkout: "", paymentSuccess: "", orderUpdate: "", notification: "", couponSurprise: "", sheruTap: "" };
+const AUDIO_LABELS = { sheruTap: "🦁 Tap on Sheru bhai", couponSurprise: "🎉 25% coupon surprise", buttonClick: "General button click", login: "Login", register: "Registration", addToCart: "Add to cart", customPizza: "Custom pizza", cartOpen: "Open cart", checkout: "Checkout", paymentSuccess: "Payment successful", orderUpdate: "Order status updated", notification: "Notification" };
 const EMPTY_SETTINGS = { audioSounds: EMPTY_AUDIO, audioVolume: 0.65,  siteName: "PizzaHub", tagline: "Fresh pizza, delivered with love.", logoUrl: "", faviconUrl: "", primaryColor: "#e85d04", secondaryColor: "#242424", heroTitle: "", heroSubtitle: "", menuTitle: "", menuSubtitle: "", customTitle: "", customSubtitle: "", loginTitle: "", loginSubtitle: "", registerTitle: "", registerSubtitle: "", heroImage: "", contactEmail: "", contactPhone: "", address: "", aboutText: "", socialLinks: { instagram: "", facebook: "", youtube: "" }, maintenanceMode: false };
 
 const tabs = [
