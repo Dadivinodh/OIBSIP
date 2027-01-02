@@ -4,6 +4,7 @@ import API from "./api";
 const EMPTY_PIZZA = { name: "", description: "", image: "", price: "", category: "Vegetarian", available: true, stockQuantity: 100, lowStockThreshold: 10 };
 const EMPTY_STOCK = { name: "", category: "base", quantity: "", unit: "pieces", lowStockThreshold: 5 };
 import { PAGE_TEXTS, textKey } from "./texts";
+import { SECTIONS, ITEMS } from "./SiteLayout";
 
 const EMPTY_COUPON = { code: "", description: "", discountType: "percentage", discountValue: 25, minimumOrder: 0, maxDiscount: 0, usageLimit: 0, expiresAt: "", active: true };
 const EMPTY_AUDIO = { tapAnywhere: "", emailBox: "", passwordBox: "", nameBox: "", searchBox: "", couponBox: "", loginSubmit: "", loginError: "", openLogin: "", registerSubmit: "", forgotSubmit: "", resetSubmit: "", switchAuth: "", forgot: "", address: "", couponApply: "", couponRemove: "", plus: "", minus: "", customAdd: "", ingredient: "", orderNow: "", navLink: "", filter: "", myOrders: "", logout: "", close: "", buttonClick: "", login: "", register: "", addToCart: "", customPizza: "", cartOpen: "", checkout: "", paymentSuccess: "", orderUpdate: "", notification: "", couponSurprise: "", sheruTap: "" };
@@ -13,7 +14,7 @@ const EMPTY_SETTINGS = { audioSounds: EMPTY_AUDIO, audioVolume: 0.65,  siteName:
 const tabs = [
   ["overview", "▦ Overview"], ["settings", "⚙ Website settings"], ["images", "🖼 Image manager"], ["audio", "🔊 Audio manager"], ["menu", "🍕 Menu"],
   ["orders", "📦 Orders"], ["inventory", "📊 Inventory"], ["customers", "👥 Customers"],
-  ["texts", "✏ Page texts"], ["coupons", "🎟 Coupons"], ["payments", "💳 Payments"], ["analytics", "📈 Analytics"],
+  ["texts", "✏ Page texts"], ["layout", "🧩 Layout"], ["coupons", "🎟 Coupons"], ["payments", "💳 Payments"], ["analytics", "📈 Analytics"],
   ["admins", "🛡 Administrators"]
 ];
 
@@ -137,6 +138,13 @@ export default function Admin() {
   const saveTexts = () => request(async () => {
     await API.put("/admin/settings", { texts: settings.texts || {} }, { headers });
     setMessage("Page texts saved. Refresh the customer page to see them.");
+  });
+  const order = [...new Set([...(settings.layout?.order || []), ...Object.keys(SECTIONS)])].filter(key => SECTIONS[key]);
+  const setLayout = change => setSettings(old => ({ ...old, layout: { ...old.layout, ...change } }));
+  const moveSection = (i, step) => { const next = [...order]; [next[i], next[i + step]] = [next[i + step], next[i]]; setLayout({ order: next }); };
+  const saveLayout = () => request(async () => {
+    await API.put("/admin/settings", { layout: settings.layout || {} }, { headers });
+    setMessage("Layout saved. Refresh the customer page.");
   });
   const saveCoupon = (e) => { e.preventDefault(); request(async () => {
     const { _id, usedCount, createdAt, updatedAt, __v, ...data } = coupon;
@@ -269,15 +277,29 @@ export default function Admin() {
         {tab === "customers" && <><h2>Customers ({customers.length})</h2>{customers.map(c => <div key={c._id} style={card}><b>{c.name}</b><p>{c.email} · {c.isVerified ? "Verified" : "Not verified"} · {c.isBlocked ? "Blocked" : "Active"}</p><button style={button} onClick={() => request(async () => { await API.patch(`/admin/customers/${c._id}/status`, { isBlocked:!c.isBlocked }, { headers }); await loadAll(); })}>{c.isBlocked ? "Unblock" : "Block"} customer</button><button style={{ ...button, background:"#475467" }} onClick={() => customerOrdersFor(c._id)}>View order history</button><button style={{ ...button, background:"#344054" }} onClick={() => { if (!window.confirm(`Promote ${c.email} to administrator?`)) return; request(async () => { await API.patch(`/admin/admins/${c._id}/role`, { role:"admin" }, { headers }); await loadAll(); }); }}>Promote to admin</button>{customerOrders[c._id] && <div><b>Order history</b>{customerOrders[c._id].map(o => <p key={o._id}>#{o._id.slice(-8)} · ₹{o.totalAmount} · {o.paymentStatus} · {o.orderStatus}</p>)}</div>}</div>)}</>}
 
         {tab === "texts" && <section style={card}>
-          <h2>Page texts</h2>
-          <p>Type your own wording under any text. Leave a box empty to keep the original.</p>
-          <input style={field} placeholder="Search a text..." value={textSearch} onChange={e => setTextSearch(e.target.value)} />
-          <button type="button" style={button} disabled={busy} onClick={saveTexts}>Save page texts</button>
+          <h2>Edit website words</h2>
+          <p>Change any line, then press Save.</p>
+          <input style={field} placeholder="🔍 Find a word on your website..." value={textSearch} onChange={e => setTextSearch(e.target.value)} />
           {PAGE_TEXTS.filter(text => `${text} ${settings.texts?.[textKey(text)] || ""}`.toLowerCase().includes(textSearch.toLowerCase())).map(text =>
-            <label key={text} style={label}>{text}
-              <input style={field} value={settings.texts?.[textKey(text)] || ""} onChange={e => setSettings(old => ({ ...old, texts: { ...old.texts, [textKey(text)]: e.target.value } }))} />
-            </label>)}
-          <button type="button" style={button} disabled={busy} onClick={saveTexts}>Save page texts</button>
+            <textarea key={text} aria-label={text} rows={text.length > 45 ? 2 : 1} style={{ ...field, display: "block", width: "100%", boxSizing: "border-box", marginBottom: 8, borderColor: settings.texts?.[textKey(text)] ? "#e85d04" : undefined }}
+              value={settings.texts?.[textKey(text)] ?? text}
+              onChange={e => setSettings(old => { const texts = { ...old.texts }; if (e.target.value === text) delete texts[textKey(text)]; else texts[textKey(text)] = e.target.value; return { ...old, texts }; })} />)}
+          <button type="button" style={{ ...button, position: "sticky", bottom: 10 }} disabled={busy} onClick={saveTexts}>Save words</button>
+        </section>}
+        {tab === "layout" && <section style={card}>
+          <h2>Page layout</h2>
+          <p>Move sections up or down, and untick anything you want to remove.</p>
+          {order.map((key, i) => <div key={key} style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 8 }}>
+            <strong style={{ flex: 1 }}>{SECTIONS[key][0]}</strong>
+            <button type="button" style={button} disabled={i === 0} onClick={() => moveSection(i, -1)}>↑</button>
+            <button type="button" style={button} disabled={i === order.length - 1} onClick={() => moveSection(i, 1)}>↓</button>
+          </div>)}
+          <h3>Show on website</h3>
+          {Object.entries(ITEMS).map(([key, [name]]) => <label key={key} style={{ display: "block", padding: 6 }}>
+            <input type="checkbox" checked={!settings.layout?.hidden?.[key]} onChange={e => setLayout({ hidden: { ...settings.layout?.hidden, [key]: !e.target.checked } })} /> {name}
+          </label>)}
+          <label style={{ display: "block", padding: 6 }}><input type="checkbox" checked={settings.layout?.compact !== false} onChange={e => setLayout({ compact: e.target.checked })} /> Compact view on phones (less scrolling)</label>
+          <button type="button" style={button} disabled={busy} onClick={saveLayout}>Save layout</button>
         </section>}
         {tab === "coupons" && <><section style={card}><h2>{coupon._id ? "Edit coupon" : "Create coupon"}</h2><form onSubmit={saveCoupon}><label style={label}>Code<input style={field} value={coupon.code} onChange={e => setCoupon({ ...coupon, code:e.target.value.toUpperCase() })} required /></label><label style={label}>Description<input style={field} value={coupon.description} onChange={e => setCoupon({ ...coupon, description:e.target.value })} /></label><label style={label}>Discount type<select style={field} value={coupon.discountType} onChange={e => setCoupon({ ...coupon, discountType:e.target.value })}><option value="percentage">Percentage</option><option value="fixed">Fixed rupees</option></select></label>{["discountValue","minimumOrder","maxDiscount","usageLimit"].map(k => <label key={k} style={label}>{k}<input style={field} type="number" min="0" value={coupon[k]} onChange={e => setCoupon({ ...coupon, [k]:e.target.value })} /></label>)}<label style={label}>Expiry date<input style={field} type="date" value={coupon.expiresAt} onChange={e => setCoupon({ ...coupon, expiresAt:e.target.value })} /></label><button style={button}>{coupon._id ? "Save changes" : "Create coupon"}</button>{coupon._id && <button type="button" style={{ ...button, background:"#667085" }} onClick={() => setCoupon(EMPTY_COUPON)}>Cancel edit</button>}</form></section><h2>Coupons</h2>{coupons.map(c => <div key={c._id} style={card}><b>{c.code}</b> · {c.discountType === "percentage" ? `${c.discountValue}%` : `₹${c.discountValue}`} · Used {c.usedCount}/{c.usageLimit || "∞"}<p>{c.description} · {c.active ? "Active" : "Inactive"}</p><button style={button} onClick={() => request(async () => { await API.put(`/admin/coupons/${c._id}`, { active:!c.active }, { headers }); await loadAll(); })}>{c.active ? "Disable" : "Enable"}</button><button style={button} onClick={() => { setCoupon({ ...EMPTY_COUPON, ...c, expiresAt: c.expiresAt ? c.expiresAt.slice(0,10) : "" }); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Edit</button><button style={{ ...button, background:"#b42318" }} onClick={() => request(async () => { await API.delete(`/admin/coupons/${c._id}`, { headers }); await loadAll(); })}>Delete</button></div>)}</>}
 
