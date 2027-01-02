@@ -138,3 +138,6 @@ export const PAGE_TEXTS = [
   "Already have an account?",
   "Back to Login"
 ];
+
+// Ingredient names and order statuses.
+PAGE_TEXTS.push(...["BBQ Sauce", "Capsicum", "Cheddar", "Cheese Burst", "Classic Hand Tossed", "Classic Tomato", "Creamy Garlic", "Jalapeno", "Mozzarella", "Mushroom", "Olives", "Onion", "Pan Pizza", "Parmesan", "Pesto Sauce", "Pineapple", "Spicy Red", "Sweet Corn", "Thin Crust", "Tomato", "Vegan Cheese", "Whole Wheat", "In Kitchen", "Sent to Delivery"]);
