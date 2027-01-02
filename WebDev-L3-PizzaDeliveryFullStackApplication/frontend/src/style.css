@@ -514,3 +514,16 @@ footer { color: #66806d; background: #edf5ed; padding-bottom: 110px; }
 @media (prefers-reduced-motion: reduce) { .confetti { display: none; } .surprise-card { animation: none; } }
 .category-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .category-filters button { padding: 8px 16px; border: 0; cursor: pointer; }
+
+/* Simple login */
+.modal.auth-modal { max-width: 390px; padding: 28px 24px; background: #fff; border-radius: 16px; text-align: left; }
+.auth-modal .auth-brand-mark, .auth-modal .auth-eyebrow { display: none; }
+.auth-modal h2 { font-size: 1.5rem; margin: 6px 0; text-align: left; }
+.auth-modal .auth-intro { font-size: 14px; margin: 0; }
+.auth-modal .auth-form { gap: 12px; margin-top: 18px; }
+.auth-modal .auth-form input { background: #fff; border: 1px solid #c9d3cc; border-radius: 8px; padding: 13px; font-size: 16px; }
+.auth-modal .primary-button { border-radius: 8px; box-shadow: none; }
+.auth-modal p { text-align: center; }
+.auth-modal .modal-back-button { border: 0; background: none; padding: 0; min-height: 30px; margin: 0; }
+.auth-modal button:not(.primary-button):not(.modal-back-button) { display: inline-block; border: 0; background: none; padding: 4px; color: var(--brand-primary); font-weight: 700; cursor: pointer; }
+.auth-modal > button:not(.modal-back-button) { display: block; margin: 4px auto 0; }
