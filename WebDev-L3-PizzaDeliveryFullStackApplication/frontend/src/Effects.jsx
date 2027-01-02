@@ -84,6 +84,7 @@ export function SheruBuddy({ sound, volume = 0.65, image }) {
   const [hidden, setHidden] = useState(false);
   const [jump, setJump] = useState(false);
   const drag = useRef(null);
+  const [big, setBig] = useState(false);
   const audio = useRef(null);
 
   const clamp = (x, y) => ({
@@ -126,6 +127,14 @@ export function SheruBuddy({ sound, volume = 0.65, image }) {
   return (
     <div className="buddy" style={shown ? { left: shown.x, top: shown.y } : undefined}>
       <button type="button" className="buddy-close" data-audio="none" onClick={() => setHidden(true)} aria-label="Hide Sheru bhai">✕</button>
+      <button type="button" className="buddy-turn" data-audio="none" onClick={() => setBig(true)} aria-label="Rotate Sheru bhai">🔄</button>
+      {big && ready && (
+        <div className="buddy-full" role="dialog" aria-label="Sheru bhai 3D">
+          <model-viewer src={modelUrl} camera-orbit="90deg 80deg auto" camera-controls="" touch-action="none" shadow-intensity="1" />
+          <button type="button" data-audio="none" onClick={() => setBig(false)}>Close</button>
+          <p>Drag to turn · Pinch to zoom</p>
+        </div>
+      )}
       <button type="button" className="buddy-body" data-audio="none" aria-label="Sheru bhai" onPointerDown={down} onPointerMove={move} onPointerUp={up} onClick={tap}>
         <span className={jump ? "buddy-move jump" : "buddy-move"} onAnimationEnd={() => setJump(false)}>
           {ready
