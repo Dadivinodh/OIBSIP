@@ -171,27 +171,70 @@ const clean = (text) => text.toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\
 
 const NUMBERS = { five: "5", ten: "10", fifteen: "15", twenty: "20", "twenty five": "25", thirty: "30", fifty: "50" };
 
-function speak(text) {
-  if (!window.speechSynthesis) return;
-  window.speechSynthesis.cancel();
-  window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+// Replies in [English, Tenglish, Telugu].
+const REPLIES = {
+  name: ["I am Sheru bhai, your pizza assistant.", "Naa peru Sheru bhai, mee pizza assistant ni.", "నా పేరు షేరు భాయ్, మీ పిజ్జా అసిస్టెంట్‌ని."],
+  hello: ["Hello! What would you like to order?", "Namaste! Emi order cheyali?", "నమస్తే! ఏమి ఆర్డర్ చేయాలి?"],
+  how: ["I am great, and ready to take your order.", "Nenu bagunnanu, mee order cheppandi.", "నేను బాగున్నాను, మీ ఆర్డర్ చెప్పండి."],
+  thanks: ["You are welcome!", "Parledu, santosham!", "పర్లేదు, సంతోషం!"],
+  help: ["Say add Margherita, open cart, coupon code 20, or scroll down.", "Margherita add cheyyi, cart open cheyyi, coupon code 20, leda kindiki ani cheppandi.", "మార్గరీటా యాడ్ చేయి, కార్ట్, కూపన్ 20, లేదా కిందికి అని చెప్పండి."],
+  done: ["Done.", "Ayipoyindi.", "అయిపోయింది."],
+  sorry: ["Sorry, I did not understand. Say help.", "Sorry, naaku ardham kaaledu. Help ani cheppandi.", "క్షమించండి, నాకు అర్థం కాలేదు. సహాయం అని చెప్పండి."]
+};
+
+const TENGLISH = /\b(cheyyi|cheyi|cheyandi|cheyu|kavali|peru|enti|nee|mee|ela|unnav|unnaru|kindiki|kindaki|paiki|venakki|pettu|namaskaram|dhanyavadalu|sahayam|iravai|padi)\b/i;
+const languageOf = (said, mode) => (/[\u0C00-\u0C7F]/.test(said) || mode === "te-IN" ? 2 : TENGLISH.test(said) ? 1 : 0);
+
+const TOPICS = [
+  ["name", /your name|who are you|(nee|mee) peru|peru enti|నీ పేరు|మీ పేరు|పేరేంటి|పేరు ఏంటి/],
+  ["how", /how are you|ela unna|ఎలా ఉన్న/],
+  ["hello", /^(hi|hello|hey|namaste|namaskaram)\b|^(నమస్తే|నమస్కారం|హలో|హాయ్)/],
+  ["thanks", /thank|dhanyavad|థాంక్|ధన్యవాద/],
+  ["help", /\bhelp\b|what can you do|sahayam|సహాయం|హెల్ప్/]
+];
+
+// Telugu and Tenglish words become the English command words.
+const WORDS = [
+  [/ఇరవై ఐదు|ఇరవై అయిదు|iravai (ai|i)du/g, " 25 "], [/ఇరవై|iravai/g, " 20 "], [/పది|\bpadi\b/g, " 10 "],
+  [/కూపన్|కోడ్/g, " coupon "], [/కార్ట్|కార్టు/g, " cart "], [/మెనూ|మెను/g, " menu "], [/లాగిన్/g, " login "],
+  [/కిందికి|కిందకి|\bkind[ai]ki\b/g, " scroll down "], [/పైకి|\bpaiki\b/g, " scroll up "],
+  [/మూసేయ్|మూసెయ్|వెనక్కి|క్లోజ్|\b(venakki|moosey|musey)\b/g, " close "],
+  [/మార్గరీటా|మార్గరిటా|మార్గెరిటా/g, " margherita "], [/పనీర్/g, " paneer "], [/చీజ్/g, " cheese "], [/ఫామ్ ?హౌస్|ఫార్మ్ ?హౌస్/g, " farmhouse "],
+  [/యాడ్|కావాలి|\bkavali\b/g, " add "],
+  [/చేయండి|చెయ్యి|చేయి|పెట్టు|ఓపెన్|\b(cheyyi|cheyi|cheyandi|cheyu|pettu|naaku|oka|pizza)\b|పిజ్జా|నాకు|ఒక/g, " "]
+];
+const translate = (said) => WORDS.reduce((text, [from, to]) => text.replace(from, to), said.toLowerCase());
+
+// Finds the pizza named anywhere in the sentence and presses its Add button.
+function addPizza(words) {
+  const title = [...document.querySelectorAll("h3")].find((h) => {
+    const name = clean(h.textContent);
+    const first = name.split(" ")[0];
+    return name && (words.includes(name) || (first.length > 3 && words.split(" ").includes(first)));
+  });
+  let card = title?.parentElement;
+  while (card && !card.querySelector("button")) card = card.parentElement;
+  const button = card?.querySelector("button");
+  button?.click();
+  return Boolean(button);
 }
 
 const COUPON_WORD = /\b(coupon|coupons|cupon|kupon|koopan|promo)\b/;
 
 // "enter coupon code 20" → types 20, presses Apply and reads the answer aloud.
-function applyCoupon(words, reply) {
+function applyCoupon(words, reply, lang = 0) {
+  const say = (...texts) => reply(texts[lang]);
   let code = words
     .replace(/\b(please|enter|apply|type|use|put|add|as|is|a|an|the|my|in|coupon|coupons|cupon|kupon|koopan|promo|code|cod|court|number|percent)\b/g, " ")
     .replace(/\s+/g, " ").trim();
   code = (NUMBERS[code] || code.replace(/ /g, "")).toUpperCase();
-  if (!code) return reply("Please say the code, for example, coupon code 20.");
+  if (!code) return say("Please say the code, for example, coupon code 20.", "Code cheppandi, example coupon code 20.", "కోడ్ చెప్పండి, ఉదాహరణకు కూపన్ 20.");
 
   const fill = (triedCart) => {
     const input = document.getElementById("coupon-code");
     if (!input) {
       const cart = [...document.querySelectorAll("button")].find((b) => /cart \(/i.test(b.textContent));
-      if (triedCart || !cart) return reply("Your cart is empty. Add a pizza first.");
+      if (triedCart || !cart) return say("Your cart is empty. Add a pizza first.", "Mee cart khaali ga undi. Mundu pizza add cheyandi.", "మీ కార్ట్ ఖాళీగా ఉంది. ముందు పిజ్జా యాడ్ చేయండి.");
       cart.click();
       return setTimeout(() => fill(true), 600);
     }
@@ -199,14 +242,19 @@ function applyCoupon(words, reply) {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, code);
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.scrollIntoView({ block: "center" });
-    reply(`Applying coupon ${code}`);
+    say(`Applying coupon ${code}`, `Coupon ${code} apply chesthunnanu`, `కూపన్ ${code} అప్లై చేస్తున్నాను`);
     setTimeout(() => input.parentElement.querySelector("button")?.click(), 400);
 
     // Wait for the server (it can be slow to wake), then read its answer.
     let tries = 0;
     const timer = setInterval(() => {
       const answer = document.querySelector(".coupon-ok, .coupon-bad");
-      if (answer) reply(answer.textContent.replace("₹", "rupees "));
+      if (answer) {
+        const text = answer.textContent.replace("₹", "rupees ");
+        const saved = text.match(/rupees ([\d.]+)/)?.[1];
+        if (saved) say(text, `Coupon apply ayyindi. Meeku ${saved} rupayalu save ayyayi.`, `కూపన్ అప్లై అయింది. మీకు ${saved} రూపాయలు ఆదా అయ్యాయి.`);
+        else say(text, `Coupon apply avvaledu. ${text}`, "కూపన్ అప్లై కాలేదు.");
+      }
       if (answer || ++tries > 60) clearInterval(timer);
     }, 500);
   };
@@ -237,35 +285,60 @@ function runCommand(said) {
   return label.length > 1 && click(find(label));
 }
 
-function Voice({ onStop }) {
+function Voice({ onStop, language }) {
   const [status, setStatus] = useState('Say "menu", "add Margherita", "open cart"');
 
   useEffect(() => {
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Recognition) { setStatus("Voice control is not supported in this browser. Try Chrome."); return; }
     const listener = new Recognition();
-    let active = true;
-    listener.lang = "en-IN";
+    let active = true, talking = false, turn = 0, timer;
+    const listen = () => {
+      if (!active || talking) return;
+      try { listener.start(); } catch { /* already listening */ }
+    };
+    // The microphone is off while the website talks, so it cannot hear itself.
+    const speak = (text, lang) => {
+      if (!window.speechSynthesis) return;
+      talking = true;
+      const mine = ++turn;
+      listener.abort();
+      const resume = () => {
+        if (mine !== turn) return;
+        clearTimeout(timer);
+        timer = setTimeout(() => { talking = false; listen(); }, 700);
+      };
+      window.speechSynthesis.cancel();
+      const voice = new SpeechSynthesisUtterance(text);
+      voice.lang = lang === 2 ? "te-IN" : "en-IN";
+      voice.onend = resume;
+      voice.onerror = resume;
+      window.speechSynthesis.speak(voice);
+      clearTimeout(timer);
+      timer = setTimeout(resume, 2500 + text.length * 100); // if the browser never reports the end
+    };
+    listener.lang = language;
     listener.continuous = true;
     listener.interimResults = true;
     listener.onstart = () => setStatus((old) => (/^(✓|Not found)/.test(old) ? old : "Listening... speak now"));
     listener.onresult = (e) => {
       const result = e.results[e.results.length - 1];
-      // Do not listen to the website's own voice.
-      if (window.speechSynthesis?.speaking) return;
+      if (talking) return;
       const said = result[0].transcript;
       // Show the words while the person is still speaking; act when the sentence ends.
       if (!result.isFinal) return setStatus(`Hearing: ${said}`);
-      if (clean(said).includes("stop listening")) return onStop();
-      const words = clean(said);
-      const reply = (text) => { setStatus(`✓ ${text}`); speak(text); };
-      const couponOpen = document.getElementById("coupon-code");
-      // With the cart open, saying just a number also works.
-      if (COUPON_WORD.test(words) || /\bcode\b/.test(words) || (couponOpen && (NUMBERS[words] || /^\d+$/.test(words)))) {
-        return applyCoupon(words, reply);
+      if (/stop listening|ఆపేయ్|aapey/i.test(said)) return onStop();
+      const lang = languageOf(said, language);
+      const words = clean(translate(said));
+      const reply = (text) => { setStatus(`✓ ${text}`); speak(text, lang); };
+      const topic = TOPICS.find(([, pattern]) => pattern.test(said.toLowerCase()))?.[0];
+      if (topic) return reply(REPLIES[topic][lang]);
+      const number = NUMBERS[words] || (/^\d+$/.test(words) ? words : "");
+      if (COUPON_WORD.test(words) || /\bcode\b/.test(words) || (number && document.getElementById("coupon-code"))) {
+        return applyCoupon(words, reply, lang);
       }
-      if (runCommand(said)) reply(`Done: ${said}`);
-      else reply(`Sorry, I could not find ${said}`);
+      const ok = /\badd\b/.test(words) ? addPizza(words) : /\bcart\b/.test(words) ? runCommand("cart") : runCommand(words);
+      reply(REPLIES[ok ? "done" : "sorry"][lang]);
     };
     listener.onerror = (e) => {
       if (["not-allowed", "service-not-allowed", "audio-capture"].includes(e.error)) {
@@ -273,9 +346,9 @@ function Voice({ onStop }) {
         setStatus("Please allow microphone access.");
       }
     };
-    listener.onend = () => { if (active) setTimeout(() => active && listener.start(), 300); };
-    listener.start();
-    return () => { active = false; listener.abort(); };
+    listener.onend = () => setTimeout(listen, 300);
+    listen();
+    return () => { active = false; clearTimeout(timer); window.speechSynthesis?.cancel(); listener.abort(); };
   }, []);
 
   return <div className="air-voice" role="status">🎤 {status}</div>;
@@ -285,6 +358,7 @@ export default function AirControl() {
   const [open, setOpen] = useState(false);
   const [camera, setCamera] = useState(null);
   const [voice, setVoice] = useState(false);
+  const [language, setLanguage] = useState("en-IN");
   const option = (label, active, onClick) => (
     <button type="button" data-audio="none" aria-pressed={active} className={active ? "on" : ""} onClick={() => { onClick(); setOpen(false); }}>{label}</button>
   );
@@ -297,10 +371,11 @@ export default function AirControl() {
           {option("✋ Hand", camera === "hand", () => setCamera(camera === "hand" ? null : "hand"))}
           {option("👁 Eye / head", camera === "face", () => setCamera(camera === "face" ? null : "face"))}
           {option("🎤 Voice", voice, () => setVoice(!voice))}
+          {option(language === "en-IN" ? "🌐 Switch to తెలుగు" : "🌐 Switch to English", false, () => setLanguage(language === "en-IN" ? "te-IN" : "en-IN"))}
         </div>
       )}
       {camera && <Tracker key={camera} mode={camera} />}
-      {voice && <Voice onStop={() => setVoice(false)} />}
+      {voice && <Voice key={language} language={language} onStop={() => setVoice(false)} />}
     </>
   );
 }
