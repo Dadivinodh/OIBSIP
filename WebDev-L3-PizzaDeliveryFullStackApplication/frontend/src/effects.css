@@ -1,0 +1,12 @@
+.idol { perspective: 800px; touch-action: pan-y; display: grid; justify-items: center; }
+.idol-float { animation: idol-float 3.5s ease-in-out infinite; transform-style: preserve-3d; }
+.idol-image { transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); transition: transform .15s ease-out; cursor: grab; user-select: none; }
+.idol-shadow { width: 55%; height: 16px; margin-top: 14px; border-radius: 50%; background: rgba(0,0,0,.28); filter: blur(9px); animation: idol-shadow 3.5s ease-in-out infinite; }
+.pizza-meter { display: flex; justify-content: center; margin: 4px 0 12px; }
+.pizza-disc { position: relative; width: 96px; height: 96px; border-radius: 50%; background: #e7ede7; box-shadow: 6px 6px 14px #c3cec3, -6px -6px 14px #fff; overflow: hidden; transition: transform .8s; }
+.slice { position: absolute; inset: 7px; border-radius: 50%; background: radial-gradient(circle at 60% 20%, #c62828 0 6px, #ffc83d 7px); clip-path: polygon(50% 50%, 50% 0, 85.4% 14.6%); transform: rotate(var(--turn)) scale(0); transition: transform .25s cubic-bezier(.2,1.7,.4,1); }
+.slice.on { transform: rotate(var(--turn)) scale(1); }
+.pizza-meter.ready .pizza-disc { transform: rotate(360deg); }
+@keyframes idol-float { 50% { transform: translateY(-16px); } }
+@keyframes idol-shadow { 50% { transform: scale(.78); opacity: .6; } }
+@media (prefers-reduced-motion: reduce) { .idol-float, .idol-shadow { animation: none; } .idol-image, .slice, .pizza-disc { transition: none; } }
