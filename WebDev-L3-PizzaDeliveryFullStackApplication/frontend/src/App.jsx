@@ -68,7 +68,7 @@ export default function App() {
   const playSound = (key) => {
     const sounds = websiteSettings.audioSounds || {};
     // Login results stay silent unless they have their own music.
-    const url = sounds[key] || (key.startsWith("pizza_") && sounds.addToCart) || (!key.startsWith("login") && sounds.buttonClick);
+    const url = sounds[key] || (key.startsWith("pizza_") && sounds.addToCart) || (!key.startsWith("login") && key !== "tapAnywhere" && sounds.buttonClick);
     if (!url || key === "none") return;
     try {
       const audio = new Audio(url);
@@ -169,12 +169,20 @@ export default function App() {
 
   useEffect(() => {
     const handleAudioAction = (event) => {
-      const control = event.target.closest?.("button, [data-audio]");
-      if (control) playSound(control.dataset.audio || "buttonClick");
-      else if (event.target.matches?.("input[type=radio], input[type=checkbox]")) playSound("ingredient");
+      const el = event.target;
+      const control = el.closest?.("[data-audio], button, a, input, textarea, select");
+      if (control) {
+        // Text boxes, tick boxes and buttons without their own name.
+        const field = control.type === "radio" || control.type === "checkbox" ? "ingredient"
+          : control.id === "coupon-code" ? "couponBox"
+          : { search: "searchBox", email: "emailBox", password: "passwordBox", text: "nameBox" }[control.matches("input") && control.type];
+        playSound(control.dataset.audio || field || "buttonClick");
+      } else if (!el.closest?.("label")) {
+        playSound("tapAnywhere");
+      }
     };
-    document.addEventListener("click", handleAudioAction);
-    return () => document.removeEventListener("click", handleAudioAction);
+    document.addEventListener("click", handleAudioAction, true); // true: popups stop clicks before they bubble here
+    return () => document.removeEventListener("click", handleAudioAction, true);
   }, [websiteSettings.audioSounds, websiteSettings.audioVolume]);
 
   // LOAD PUBLIC WEBSITE SETTINGS
