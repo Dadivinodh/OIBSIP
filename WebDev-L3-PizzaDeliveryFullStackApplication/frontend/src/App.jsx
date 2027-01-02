@@ -1,6 +1,7 @@
 
 import { textKey } from "./texts";
-import { FloatingIdol, PizzaMeter, SheruBuddy } from "./Effects";
+import AirControl from "./AirControl";
+import { FloatingIdol, SheruBuddy } from "./Effects";
 import React, { useEffect, useMemo, useState } from "react";
 import API from "./api";
 import { io } from "socket.io-client";
@@ -730,6 +731,8 @@ export default function App() {
         </div>
       )}
 
+      <AirControl />
+
       <SheruBuddy
         sound={websiteSettings.audioSounds?.sheruTap}
         volume={websiteSettings.audioVolume}
@@ -1433,8 +1436,6 @@ export default function App() {
                   required
                 />
               )}
-
-              {authMode !== "forgot" && <PizzaMeter length={password.length} />}
 
               {(authMode === "login" ||
                 authMode === "register" ||
