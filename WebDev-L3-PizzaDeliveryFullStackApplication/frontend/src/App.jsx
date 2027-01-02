@@ -66,11 +66,16 @@ const t = (text) => TEXTS[textKey(text)] || text;
 
 export default function App() {
   const playSound = (key) => {
-    const url = websiteSettings.audioSounds?.[key] || (key.startsWith("pizza_") && websiteSettings.audioSounds?.addToCart) || websiteSettings.audioSounds?.buttonClick;
+    const sounds = websiteSettings.audioSounds || {};
+    // Login results stay silent unless they have their own music.
+    const url = sounds[key] || (key.startsWith("pizza_") && sounds.addToCart) || (!key.startsWith("login") && sounds.buttonClick);
     if (!url || key === "none") return;
     try {
       const audio = new Audio(url);
       audio.volume = Math.max(0, Math.min(1, Number(websiteSettings.audioVolume ?? 0.65)));
+      // One sound at a time, so buttons and login results do not overlap.
+      window.buttonSound?.pause();
+      window.buttonSound = audio;
       audio.play().catch(() => {});
     } catch { /* Sound must never block ordering or navigation. */ }
   };
@@ -166,6 +171,7 @@ export default function App() {
     const handleAudioAction = (event) => {
       const control = event.target.closest?.("button, [data-audio]");
       if (control) playSound(control.dataset.audio || "buttonClick");
+      else if (event.target.matches?.("input[type=radio], input[type=checkbox]")) playSound("ingredient");
     };
     document.addEventListener("click", handleAudioAction);
     return () => document.removeEventListener("click", handleAudioAction);
@@ -434,6 +440,7 @@ export default function App() {
           JSON.stringify(response.data.user)
         );
 
+        playSound("login");
         setLoggedInUser(response.data.user);
         setShowLogin(false);
         setPassword("");
@@ -481,6 +488,7 @@ export default function App() {
         window.history.replaceState({}, "", "/");
       }
     } catch (err) {
+      if (authMode === "login") playSound("loginError");
       setAuthError(
         err.response?.data?.message ||
         err.message ||
@@ -726,7 +734,7 @@ export default function App() {
             {websiteSettings.audioSounds?.couponSurprise && (
               <button type="button" data-audio="none" onClick={playSurprise}>{t("🔊 Play again")}</button>
             )}
-            <button type="button" onClick={() => setCelebrate(false)}>{t("Continue")}</button>
+            <button data-audio="close" type="button" onClick={() => setCelebrate(false)}>{t("Continue")}</button>
           </div>
         </div>
       )}
@@ -743,14 +751,14 @@ export default function App() {
       <div className="top-stack">
       <div className="promo-banner"><strong>{t("20% OFF")}</strong> {" "}{t("your pizza order. Apply your coupon at checkout.")}</div>
       <header className="navbar">
-        <a className="brand" href="#home">
+        <a data-audio="navLink" className="brand" href="#home">
           {websiteSettings.logoUrl ? <img className="brand-logo" src={websiteSettings.logoUrl} alt="" /> : "🍕"} {websiteSettings.siteName || "PizzaHub"}
         </a>
 
         <nav>
-          <a href="#home">{t("Home")}</a>
-          <a href="#menu">{t("Our Menu")}</a>
-          <a href="#about-footer">{t("About")}</a>
+          <a data-audio="navLink" href="#home">{t("Home")}</a>
+          <a data-audio="navLink" href="#menu">{t("Our Menu")}</a>
+          <a data-audio="navLink" href="#about-footer">{t("About")}</a>
         </nav>
 
         <div>
@@ -758,19 +766,19 @@ export default function App() {
             <>
               <span>{t("Hi,")}{" "} {loggedInUser.name}</span>
 
-              <button
+              <button data-audio="myOrders"
                 className="login-button"
                 onClick={loadMyOrders}
               >
                 {t("My Orders")}
               </button>
 
-              <button className="login-button" onClick={logout}>
+              <button data-audio="logout" className="login-button" onClick={logout}>
                 {t("Logout")}
               </button>
             </>
           ) : (
-            <button
+            <button data-audio="openLogin"
               className="login-button"
               onClick={() => openAuth("login")}
             >
@@ -778,7 +786,7 @@ export default function App() {
             </button>
           )}
 
-          <button
+          <button data-audio="cartOpen"
             className="login-button"
             onClick={() => setShowCart(true)}
           >
@@ -802,7 +810,7 @@ export default function App() {
               {websiteSettings.heroSubtitle || "Discover delicious pizzas, choose your favourite and enjoy every bite."}
             </p>
 
-            <a className="primary-button" href="#menu">
+            <a data-audio="orderNow" className="primary-button" href="#menu">
               {t("Order Now →")}
             </a>
           </div>
@@ -827,7 +835,7 @@ export default function App() {
 
           <div className="category-filters">
             {["All", "Vegetarian", "Non-Vegetarian"].map((item) => (
-              <button
+              <button data-audio="filter"
                 key={item}
                 className={category === item ? "active" : ""}
                 onClick={() => setCategory(item)}
@@ -859,9 +867,9 @@ export default function App() {
 
                   {Number(pizza.stockQuantity ?? 100) < 1 ? <button type="button" disabled>{t("Out of stock")}</button> : cart.find((item) => item.cartId === pizza._id) ? (
                     <div className="menu-quantity" aria-label={`Quantity of ${pizza.name}`}>
-                      <button type="button" onClick={() => changeQuantity(pizza._id, -1)} aria-label={t("Decrease quantity")}>−</button>
+                      <button data-audio="minus" type="button" onClick={() => changeQuantity(pizza._id, -1)} aria-label={t("Decrease quantity")}>−</button>
                       <strong>{cart.find((item) => item.cartId === pizza._id).quantity}</strong>
-                      <button type="button" onClick={() => addToCart(pizza)} aria-label={t("Increase quantity")}>+</button>
+                      <button data-audio="plus" type="button" onClick={() => addToCart(pizza)} aria-label={t("Increase quantity")}>+</button>
                     </div>
                   ) : (
                     <button data-audio={`pizza_${pizza._id}`} onClick={() => addToCart(pizza)}>{t("Add +")}</button>
@@ -882,7 +890,7 @@ export default function App() {
             <p>{websiteSettings.customSubtitle || "Choose your base, sauce, cheese and vegetables. Build a pizza that is completely yours."}</p>
           </div>
 
-          <button onClick={() => setShowBuilder(true)}>
+          <button data-audio="customPizza" onClick={() => setShowBuilder(true)}>
             {t("Start Building →")}
           </button>
         </section>
@@ -891,20 +899,20 @@ export default function App() {
       {/* ALWAYS-VISIBLE CART / ORDER STATUS BAR */}
       <div className="bottom-order-dock">
         {totalItems > 0 ? (
-          <button className="dock-main" onClick={() => setShowCart(true)}>
+          <button data-audio="cartOpen" className="dock-main" onClick={() => setShowCart(true)}>
             <span className="dock-icon">🛒</span>
             <span className="dock-copy"><strong>{totalItems} {" "}{t("item")}{totalItems === 1 ? "" : "s"} {" "}{t("in your cart")}</strong><small>{t("Tap to review and checkout")}</small></span>
             <strong className="dock-total">₹{totalPrice}</strong>
             <span className="dock-action">{t("View cart →")}</span>
           </button>
         ) : myOrders.length > 0 ? (
-          <button className="dock-main" onClick={() => setShowOrders(true)}>
+          <button data-audio="myOrders" className="dock-main" onClick={() => setShowOrders(true)}>
             <span className="dock-icon">📦</span>
             <span className="dock-copy"><strong>{t("Latest order ·")}{" "} {myOrders[0].orderStatus || t("Order Received")}</strong><small>{t("Payment:")}{" "} {myOrders[0].paymentStatus || t("pending")}</small></span>
             <span className="dock-action">{t("Track order →")}</span>
           </button>
         ) : (
-          <button className="dock-main dock-empty" onClick={() => setShowCart(true)}>
+          <button data-audio="cartOpen" className="dock-main dock-empty" onClick={() => setShowCart(true)}>
             <span className="dock-icon">🛍️</span>
             <span className="dock-copy"><strong>{t("Your cart is ready")}</strong><small>{t("Add your favourite pizza to get started")}</small></span>
             <span className="dock-action">{t("Explore menu →")}</span>
@@ -935,8 +943,8 @@ export default function App() {
               overflowY: "auto"
             }}
           >
-            <button type="button" className="modal-back-button" onClick={() => setShowOrders(false)}>{t("← Back to menu")}</button>
-            <button
+            <button data-audio="close" type="button" className="modal-back-button" onClick={() => setShowOrders(false)}>{t("← Back to menu")}</button>
+            <button data-audio="close"
               className="close-button"
               onClick={() => setShowOrders(false)}
             >
@@ -1076,7 +1084,7 @@ export default function App() {
               })}
 
             <p className="tracking-live-note">{t("● Status updates automatically. Keep this screen open for live progress.")}</p>
-            <button className="primary-button" style={{ width: "100%", marginTop: "20px" }} onClick={loadMyOrders} disabled={ordersLoading}>
+            <button data-audio="myOrders" className="primary-button" style={{ width: "100%", marginTop: "20px" }} onClick={loadMyOrders} disabled={ordersLoading}>
               {ordersLoading ? t("Refreshing...") : t("Refresh Orders")}
             </button>
           </div>
@@ -1095,8 +1103,8 @@ export default function App() {
               overflowY: "auto"
             }}
           >
-            <button type="button" className="modal-back-button" onClick={() => setShowBuilder(false)}>{t("← Back to menu")}</button>
-            <button
+            <button data-audio="close" type="button" className="modal-back-button" onClick={() => setShowBuilder(false)}>{t("← Back to menu")}</button>
+            <button data-audio="close"
               className="close-button"
               onClick={() => setShowBuilder(false)}
             >
@@ -1207,7 +1215,7 @@ export default function App() {
               <h2>{t("Total: ₹")}{customPrice}</h2>
             </div>
 
-            <button
+            <button data-audio="customAdd"
               className="primary-button"
               style={{
                 marginTop: "15px",
@@ -1233,8 +1241,8 @@ export default function App() {
               overflowY: "auto"
             }}
           >
-            <button type="button" className="modal-back-button" onClick={() => setShowCart(false)}>{t("← Back to menu")}</button>
-            <button
+            <button data-audio="close" type="button" className="modal-back-button" onClick={() => setShowCart(false)}>{t("← Back to menu")}</button>
+            <button data-audio="close"
               className="close-button"
               onClick={() => setShowCart(false)}
             >
@@ -1270,7 +1278,7 @@ export default function App() {
                   </div>
                 )}
 
-                <button
+                <button data-audio="minus"
                   onClick={() =>
                     changeQuantity(item.cartId, -1)
                   }
@@ -1280,7 +1288,7 @@ export default function App() {
 
                 <strong> {item.quantity} </strong>
 
-                <button
+                <button data-audio="plus"
                   onClick={() =>
                     changeQuantity(item.cartId, 1)
                   }
@@ -1299,9 +1307,9 @@ export default function App() {
                     onChange={(e) => { setCouponInput(e.target.value.toUpperCase()); setAppliedCoupon(null); setCouponError(""); }}
                     onKeyDown={(e) => e.key === "Enter" && applyCoupon()} />
                   {coupon ? (
-                    <button type="button" disabled={checkoutLoading} onClick={() => { setAppliedCoupon(null); setCouponInput(""); }}>{t("Remove")}</button>
+                    <button data-audio="couponRemove" type="button" disabled={checkoutLoading} onClick={() => { setAppliedCoupon(null); setCouponInput(""); }}>{t("Remove")}</button>
                   ) : (
-                    <button type="button" data-audio="none" disabled={couponBusy || checkoutLoading} onClick={applyCoupon}>{couponBusy ? t("Checking...") : t("Apply")}</button>
+                    <button type="button" data-audio="couponApply" disabled={couponBusy || checkoutLoading} onClick={applyCoupon}>{couponBusy ? t("Checking...") : t("Apply")}</button>
                   )}
                 </div>
                 {couponError && <p className="coupon-bad" role="alert">{couponError}</p>}
@@ -1324,7 +1332,7 @@ export default function App() {
                   {t("Delivery Address")}{" "} {loggedInUser && <span className="optional-label">{t("Optional")}</span>}
                 </label>
 
-                <textarea
+                <textarea data-audio="address"
                   id="delivery-address"
                   placeholder={loggedInUser ? t("Add a delivery address (optional)") : t("Add your delivery address")}
                   value={deliveryAddress}
@@ -1353,7 +1361,7 @@ export default function App() {
                   </p>
                 )}
 
-                <button
+                <button data-audio="checkout"
                   className="primary-button"
                   style={{
                     width: "100%",
@@ -1385,8 +1393,8 @@ export default function App() {
       {showLogin && (
         <div className="modal-backdrop auth-backdrop" onClick={() => setShowLogin(false)}>
           <div className="modal auth-modal" onClick={(e) => e.stopPropagation()}>
-            <button type="button" className="modal-back-button" onClick={() => setShowLogin(false)}>{t("← Back")}</button>
-            <button
+            <button data-audio="close" type="button" className="modal-back-button" onClick={() => setShowLogin(false)}>{t("← Back")}</button>
+            <button data-audio="close"
               className="close-button"
               onClick={() => setShowLogin(false)}
             >
@@ -1468,7 +1476,7 @@ export default function App() {
                 />
               )}
 
-              <button
+              <button data-audio={`${authMode}Submit`}
                 type="submit"
                 className="primary-button"
                 disabled={authLoading}
@@ -1489,14 +1497,14 @@ export default function App() {
               <>
                 <p>
                   {t("Don't have an account?")}{" "}
-                  <button
+                  <button data-audio="switchAuth"
                     onClick={() => openAuth("register")}
                   >
                     {t("Register")}
                   </button>
                 </p>
 
-                <button
+                <button data-audio="forgot"
                   onClick={() => openAuth("forgot")}
                 >
                   {t("Forgot Password?")}
@@ -1507,7 +1515,7 @@ export default function App() {
             {authMode === "register" && (
               <p>
                 {t("Already have an account?")}{" "}
-                <button
+                <button data-audio="switchAuth"
                   onClick={() => openAuth("login")}
                 >
                   {t("Login")}
@@ -1518,7 +1526,7 @@ export default function App() {
             {(authMode === "forgot" ||
               authMode === "reset") && (
               <p>
-                <button
+                <button data-audio="switchAuth"
                   onClick={() => openAuth("login")}
                 >
                   {t("Back to Login")}
