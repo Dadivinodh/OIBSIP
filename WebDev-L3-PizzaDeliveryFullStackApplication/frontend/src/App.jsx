@@ -1,6 +1,7 @@
 
 import { textKey } from "./texts";
 import AirControl from "./AirControl";
+import SiteLayout from "./SiteLayout";
 import { FloatingIdol, SheruBuddy } from "./Effects";
 import React, { useEffect, useMemo, useState } from "react";
 import API from "./api";
@@ -747,6 +748,7 @@ export default function App() {
         </div>
       )}
 
+      <SiteLayout layout={websiteSettings.layout} />
       <AirControl />
 
       <SheruBuddy
@@ -1041,7 +1043,7 @@ export default function App() {
 
                     <p>
                       <strong>{t("Order status:")}</strong>{" "}
-                      {order.orderStatus}
+                      {t(order.orderStatus)}
                     </p>
 
                     <p>
@@ -1136,7 +1138,7 @@ export default function App() {
                   checked={selectedBase === item.name}
                   onChange={() => setSelectedBase(item.name)}
                 />
-                {" "}{item.name} — ₹{item.price}
+                {" "}{t(item.name)} — ₹{item.price}
               </label>
             ))}
 
@@ -1155,7 +1157,7 @@ export default function App() {
                   checked={selectedSauce === item.name}
                   onChange={() => setSelectedSauce(item.name)}
                 />
-                {" "}{item.name} — ₹{item.price}
+                {" "}{t(item.name)} — ₹{item.price}
               </label>
             ))}
 
@@ -1174,7 +1176,7 @@ export default function App() {
                   checked={selectedCheese === item.name}
                   onChange={() => setSelectedCheese(item.name)}
                 />
-                {" "}{item.name} — ₹{item.price}
+                {" "}{t(item.name)} — ₹{item.price}
               </label>
             ))}
 
@@ -1194,7 +1196,7 @@ export default function App() {
                   checked={selectedVegetables.includes(item.name)}
                   onChange={() => toggleVegetable(item.name)}
                 />
-                {" "}{item.name} — ₹{item.price}
+                {" "}{t(item.name)} — ₹{item.price}
               </label>
             ))}
 
