@@ -11,3 +11,11 @@
 @keyframes idol-shadow { 50% { transform: scale(.78); opacity: .6; } }
 @media (prefers-reduced-motion: reduce) { .idol-float, .idol-shadow { animation: none; } .idol-image, .slice, .pizza-disc { transition: none; } }
 .idol-model { width: min(80vw, 420px); height: 400px; background: transparent; cursor: grab; }
+.buddy { position: fixed; right: 6px; bottom: 90px; z-index: 950; width: 90px; height: 150px; }
+.buddy-body { width: 100%; height: 100%; padding: 0; border: 0; background: none; touch-action: none; cursor: grab; user-select: none; font-size: 48px; }
+.buddy-move { display: block; width: 100%; height: 100%; pointer-events: none; }
+.buddy-move model-viewer { width: 100%; height: 100%; }
+.buddy-move.jump { animation: buddy-jump .9s ease; }
+.buddy-close { position: absolute; top: -4px; right: 0; z-index: 1; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: rgba(0,0,0,.55); color: #fff; cursor: pointer; }
+.buddy-show { position: fixed; right: 10px; bottom: 90px; z-index: 950; width: 48px; height: 48px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 4px 14px rgba(0,0,0,.3); font-size: 26px; cursor: pointer; }
+@keyframes buddy-jump { 25% { transform: translateY(-34px) rotate(-12deg); } 50% { transform: translateY(0) rotate(12deg); } 75% { transform: translateY(-18px) scaleX(-1); } }
