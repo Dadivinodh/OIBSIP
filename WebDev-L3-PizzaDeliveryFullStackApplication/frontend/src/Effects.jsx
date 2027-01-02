@@ -1,5 +1,4 @@
 import React, { useRef } from "react";
-import { useRef } from "react";
 import "./effects.css";
 
 // Floating logo that tilts with a finger or mouse. Vertical swipes still scroll.
