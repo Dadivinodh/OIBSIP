@@ -10,3 +10,5 @@
 .air-menu button.on { background: #173b2a; color: #fff; }
 .air-voice { position: fixed; left: 50%; top: 8px; transform: translateX(-50%); z-index: 2500; max-width: 92vw; padding: 9px 14px; border-radius: 999px; background: rgba(0,0,0,.85); color: #fff; font-size: 13px; pointer-events: none; }
 .air-hover { outline: 3px solid #e85d04 !important; outline-offset: 2px; }
+.air-hide { position: fixed; left: 2px; bottom: 122px; z-index: 1501; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: #0009; color: #fff; cursor: pointer; }
+.air-hide.show { left: 0; bottom: 90px; width: 20px; height: 40px; border-radius: 0 10px 10px 0; }
