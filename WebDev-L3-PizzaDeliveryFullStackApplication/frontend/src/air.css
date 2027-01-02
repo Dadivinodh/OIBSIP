@@ -4,3 +4,9 @@
 .air-panel p { margin: 4px 0 0; color: #fff; }
 .air-dot { position: fixed; top: 0; left: 0; z-index: 3000; width: 26px; height: 26px; margin: -13px 0 0 -13px; border: 3px solid #fff; border-radius: 50%; background: rgba(232,93,4,.8); box-shadow: 0 0 10px #0008; pointer-events: none; }
 .air-dot.pinch { background: #16834a; scale: .7; }
+.air-panel { bottom: auto; top: 110px; }
+.air-menu { position: fixed; left: 10px; bottom: 136px; z-index: 1600; display: grid; gap: 6px; padding: 8px; border-radius: 14px; background: #fff; box-shadow: 0 8px 30px #0005; }
+.air-menu button { padding: 10px 16px; border: 0; border-radius: 9px; background: #eef4ee; color: #173b2a; font-weight: 700; text-align: left; cursor: pointer; }
+.air-menu button.on { background: #173b2a; color: #fff; }
+.air-voice { position: fixed; left: 50%; top: 8px; transform: translateX(-50%); z-index: 2500; max-width: 92vw; padding: 9px 14px; border-radius: 999px; background: rgba(0,0,0,.85); color: #fff; font-size: 13px; pointer-events: none; }
+.air-hover { outline: 3px solid #e85d04 !important; outline-offset: 2px; }
