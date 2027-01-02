@@ -1,5 +1,6 @@
 
 import { textKey } from "./texts";
+import { FloatingIdol, PizzaMeter } from "./Effects";
 import React, { useEffect, useMemo, useState } from "react";
 import API from "./api";
 import { io } from "socket.io-client";
@@ -797,7 +798,7 @@ export default function App() {
             </a>
           </div>
 
-          {websiteSettings.heroImage ? <img className="hero-image" src={websiteSettings.heroImage} alt={t("Featured PizzaHub pizza")} /> : <div className="hero-pizza">🍕</div>}
+          {websiteSettings.heroImage ? <FloatingIdol src={websiteSettings.heroImage} alt={t("Featured PizzaHub pizza")} /> : <div className="hero-pizza">🍕</div>}
         </section>
 
         {/* MENU */}
@@ -1426,6 +1427,8 @@ export default function App() {
                   required
                 />
               )}
+
+              {authMode !== "forgot" && <PizzaMeter length={password.length} />}
 
               {(authMode === "login" ||
                 authMode === "register" ||
